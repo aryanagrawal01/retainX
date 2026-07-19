@@ -1,0 +1,86 @@
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "retainx"
+version = "0.1.0"
+description = "RetainX - Enterprise AI Customer Retention Intelligence Platform"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "streamlit==1.41.1",
+    "sqlalchemy==2.0.36",
+    "alembic==1.14.0",
+    "psycopg[binary]==3.2.3",
+    "pydantic==2.10.3",
+    "pydantic-settings==2.6.1",
+    "structlog==24.4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.4",
+    "pytest-cov==6.0.0",
+    "black==24.10.0",
+    "ruff==0.8.4",
+    "mypy==1.13.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "TID", "PL"]
+ignore = [
+    # Services receive many injected dependencies by design (see ARCHITECTURE.md section 13.2).
+    "PLR0913",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may use magic values in assertions and fixtures.
+"tests/**" = ["PLR2004"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+module = ["streamlit.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers -ra"
+markers = [
+    "integration: requires a real PostgreSQL database (TEST_DATABASE_URL); skipped when unavailable",
+]
+
+[tool.coverage.run]
+source = ["src/retainx"]
+branch = true
+omit = [
+    # Thin CLI wrapper exercised by container healthchecks, not unit tests.
+    "src/retainx/observability/healthcheck.py",
+    # Alembic runtime scaffolding is executed by alembic, not importable app code.
+    "src/retainx/infrastructure/db/migrations/*",
+]
+
+[tool.coverage.report]
+# NFR-14 floor; ratchets up as service/repository layers land in M2+.
+fail_under = 70
+show_missing = true
