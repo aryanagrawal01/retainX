@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     upload_max_mb: int = Field(default=50, ge=1, le=500)
 
+    # bcrypt work factor (NFR-07 requires >= 12).
+    bcrypt_rounds: int = Field(default=12, ge=12, le=16)
+
     # Path to alembic.ini, used by readiness checks to compare the database
     # revision against the migration head.
     alembic_ini: Path = Path("alembic.ini")

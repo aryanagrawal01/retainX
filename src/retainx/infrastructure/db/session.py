@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from types import TracebackType
 from typing import Self
+from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -46,6 +48,19 @@ class SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
         self._committed = False
         return self
+
+    def bind_org(self, org_id: UUID) -> None:
+        """Set the transaction-local tenant GUC — RLS isolation layer 3.
+
+        ``set_config(..., is_local=true)`` scopes the value to the current
+        transaction, so it can never leak across pooled connections. Business
+        tables gain policies keyed to ``app.current_org`` from M3 onward;
+        identity tables are exempt by design (pre-auth access, ADR-0003).
+        PostgreSQL only; a no-op on other dialects (SQLite unit tests).
+        """
+        bind = self.session.get_bind()
+        if bind.dialect.name == "postgresql":
+            self.session.execute(select(func.set_config("app.current_org", str(org_id), True)))
 
     def commit(self) -> None:
         self.session.commit()

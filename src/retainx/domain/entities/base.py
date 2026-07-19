@@ -6,10 +6,11 @@ Alembic migrations are stable across autogeneration runs.
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, MetaData, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import DateTime, ForeignKey, MetaData, Uuid, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
@@ -24,6 +25,18 @@ class Base(DeclarativeBase):
     """Root declarative base for all RetainX entities."""
 
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+class OrgScopedMixin:
+    """``org_id`` on every tenant-owned table.
+
+    Isolation layer 2 relies on this column: ``OrgScopedRepository`` refuses
+    to build a query without it (ARCHITECTURE.md section 14.2).
+    """
+
+    @declared_attr
+    def org_id(cls) -> Mapped[uuid.UUID]:  # noqa: N805  # SQLAlchemy declared_attr receives cls
+        return mapped_column(Uuid, ForeignKey("organizations.id"), nullable=False, index=True)
 
 
 class TimestampMixin:

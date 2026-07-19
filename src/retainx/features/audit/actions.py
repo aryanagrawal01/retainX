@@ -1,0 +1,23 @@
+"""Audit action vocabulary. Values are persisted; never rename casually."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class AuditAction(StrEnum):
+    ORG_CREATED = "org.created"
+    ORG_UPDATED = "org.updated"
+
+    USER_REGISTERED = "user.registered"
+    USER_INVITED = "user.invited"
+    USER_JOINED = "user.joined"
+    USER_LOGIN = "user.login"
+    USER_LOGIN_FAILED = "user.login_failed"
+    USER_LOGIN_LOCKED = "user.login_locked"
+    USER_LOGOUT = "user.logout"
+    USER_PASSWORD_CHANGED = "user.password_changed"
+    USER_ROLE_CHANGED = "user.role_changed"
+    USER_DEACTIVATED = "user.deactivated"
+
+    PERMISSION_DENIED = "permission.denied"

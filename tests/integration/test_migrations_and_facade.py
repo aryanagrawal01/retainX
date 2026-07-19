@@ -1,16 +1,22 @@
-"""Alembic migrations run cleanly and readiness/facade report truthfully."""
+"""Alembic migrations run cleanly, match the ORM metadata exactly, and the
+readiness checks / facade report truthfully."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config as AlembicConfig
+from alembic.runtime.migration import MigrationContext
 from sqlalchemy.engine import Engine
 
 from retainx.app.container import Container
 from retainx.app.facade import AppFacade
+from retainx.domain.entities import Base
 from retainx.observability.health import readiness
 from tests.conftest import SettingsFactory
 
@@ -36,6 +42,32 @@ def test_upgrade_downgrade_cycle(
 
     command.upgrade(alembic_config, "head")
     assert readiness(db_engine, alembic_ini_path).ok
+
+
+def _flatten(diffs: list[Any]) -> Iterator[Any]:
+    for diff in diffs:
+        if isinstance(diff, list):
+            yield from diff
+        else:
+            yield diff
+
+
+def _is_meaningful(diff: Any) -> bool:
+    if "m1_roundtrip" in str(diff):
+        return False  # test-only table registered on Base.metadata by another module
+    # Enum(native_enum=False) legitimately reflects as VARCHAR.
+    return not (diff[0] == "modify_type" and diff[3] == "role")
+
+
+def test_migrations_match_orm_metadata(alembic_config: AlembicConfig, db_engine: Engine) -> None:
+    """Handwritten migrations must produce exactly the schema the entities
+    declare — this is the drift guard for every future milestone."""
+    command.upgrade(alembic_config, "head")
+    with db_engine.connect() as connection:
+        context = MigrationContext.configure(connection, opts={"compare_type": True})
+        raw_diffs = compare_metadata(context, Base.metadata)
+    meaningful = [diff for diff in _flatten(raw_diffs) if _is_meaningful(diff)]
+    assert meaningful == [], f"migration/entity drift detected: {meaningful}"
 
 
 def test_facade_reports_live_system_health(

@@ -11,8 +11,9 @@ The full design lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — implem
 | Milestone | Status |
 |---|---|
 | M1 — Platform Skeleton & Quality Rails | ✅ complete |
-| M2 — Identity, Tenancy & RBAC | ⏳ next |
-| M3–M15 | planned (see ARCHITECTURE.md §28) |
+| M2 — Identity, Tenancy & RBAC | ✅ complete |
+| M3 — Customer Domain & Import Pipeline | ⏳ next |
+| M4–M15 | planned (see ARCHITECTURE.md §28) |
 
 ## Quickstart (Docker)
 

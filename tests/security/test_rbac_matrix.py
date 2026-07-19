@@ -1,0 +1,103 @@
+"""RBAC security suite: every guarded service method x every role.
+
+Expected outcomes come from the permission matrix (ARCHITECTURE.md section
+17.3). This suite is a merge blocker and grows with every milestone that adds
+guarded surfaces.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+
+from retainx.core.authz import PERMISSION_MATRIX, Permission
+from retainx.core.exceptions import PermissionDeniedError
+from retainx.core.pagination import PageRequest
+from retainx.domain.enums import Role
+from retainx.features.organization.schemas import InviteUserRequest, UpdateOrgRequest
+from tests.factories import unique_email
+from tests.harness import Harness
+
+# Every guarded method: (label, permission, invoker). The invoker sets up any
+# data the ALLOWED path needs, so a pass truly exercises the method body.
+GuardedCall = tuple[str, Permission, Callable[[Harness, object], object]]
+
+
+def _get_org(h: Harness, ctx: object) -> object:
+    return h.org_service.get_org(ctx)  # type: ignore[arg-type]
+
+
+def _update_org(h: Harness, ctx: object) -> object:
+    return h.org_service.update_org(ctx, UpdateOrgRequest(name="Renamed Co"))  # type: ignore[arg-type]
+
+
+def _list_users(h: Harness, ctx: object) -> object:
+    return h.org_service.list_users(ctx, PageRequest())  # type: ignore[arg-type]
+
+
+def _invite_user(h: Harness, ctx: object) -> object:
+    return h.org_service.invite_user(  # type: ignore[arg-type]
+        ctx, InviteUserRequest(email=unique_email(), role=Role.ANALYST)
+    )
+
+
+def _set_user_role(h: Harness, ctx: object) -> object:
+    target = h.seed_member(h.last_org, role=Role.ANALYST)
+    return h.org_service.set_user_role(ctx, target.id, Role.EXECUTIVE)  # type: ignore[arg-type]
+
+
+def _deactivate_user(h: Harness, ctx: object) -> object:
+    target = h.seed_member(h.last_org, role=Role.ANALYST)
+    return h.org_service.deactivate_user(ctx, target.id)  # type: ignore[arg-type]
+
+
+def _list_audit(h: Harness, ctx: object) -> object:
+    return h.audit_service.list_page(ctx, PageRequest())  # type: ignore[arg-type]
+
+
+GUARDED_CALLS: list[GuardedCall] = [
+    ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
+    ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
+    ("OrganizationService.list_users", Permission.ORG_MANAGE, _list_users),
+    ("OrganizationService.invite_user", Permission.ORG_MANAGE, _invite_user),
+    ("OrganizationService.set_user_role", Permission.ORG_MANAGE, _set_user_role),
+    ("OrganizationService.deactivate_user", Permission.ORG_MANAGE, _deactivate_user),
+    ("AuditService.list_page", Permission.AUDIT_VIEW, _list_audit),
+]
+
+
+def test_matrix_matches_architecture_document() -> None:
+    """Section 17.3, verbatim."""
+    assert PERMISSION_MATRIX[Permission.ORG_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.ORG_MANAGE] == frozenset({Role.ADMIN})
+    assert PERMISSION_MATRIX[Permission.AUDIT_VIEW] == frozenset({Role.ADMIN})
+
+
+def test_every_permission_is_in_the_matrix() -> None:
+    """Deny-by-default only works if no permission is silently unmapped."""
+    assert set(PERMISSION_MATRIX) == set(Permission)
+
+
+@pytest.mark.parametrize(
+    ("label", "permission", "invoke"), GUARDED_CALLS, ids=lambda v: v if isinstance(v, str) else ""
+)
+@pytest.mark.parametrize("role", list(Role))
+def test_guarded_method_respects_matrix(
+    label: str, permission: Permission, invoke: Callable[[Harness, object], object], role: Role
+) -> None:
+    harness = Harness()
+    org = harness.seed_org()
+    harness.last_org = org
+    actor = harness.seed_member(org, role=role)
+    ctx = harness.ctx_for(actor)
+
+    if role in PERMISSION_MATRIX[permission]:
+        invoke(harness, ctx)  # must not raise PermissionDeniedError
+        assert not harness.audit_repo.has_action(org.id, "permission.denied")
+    else:
+        with pytest.raises(PermissionDeniedError):
+            invoke(harness, ctx)
+        assert harness.audit_repo.has_action(
+            org.id, "permission.denied"
+        ), f"{label}: denial for role={role.value} must be audit-logged (FR-RBAC-03)"

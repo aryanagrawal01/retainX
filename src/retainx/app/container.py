@@ -1,20 +1,32 @@
 """Dependency-injection container (hand-rolled, no framework).
 
-Owns process-wide resources: settings, logging, engine, session factory,
-clock. Services are wired here as they land in later milestones; nothing
-outside this module instantiates infrastructure concretions
-(ARCHITECTURE.md section 13.3).
+The only place concrete infrastructure meets services (ARCHITECTURE.md
+section 13.3). Services are built lazily and cached per container; each
+service use case opens its own unit of work.
 """
 
 from __future__ import annotations
+
+from functools import cached_property
 
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from retainx.config.settings import Settings, load_settings
+from retainx.core.authz import AccessGuard
 from retainx.core.time import Clock, SystemClock
+from retainx.features.audit.service import AuditService, AuditWriter
+from retainx.features.auth.service import AuthService
+from retainx.features.organization.service import OrganizationService
 from retainx.infrastructure.db.engine import create_db_engine
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork, create_session_factory
+from retainx.infrastructure.repositories import (
+    SqlAuditLogRepository,
+    SqlInvitationRepository,
+    SqlOrganizationRepository,
+    SqlSessionRepository,
+    SqlUserRepository,
+)
 from retainx.observability.logging import configure_logging, get_logger
 
 
@@ -36,6 +48,56 @@ class Container:
     def unit_of_work(self) -> SqlAlchemyUnitOfWork:
         """New unit of work for one service use case."""
         return SqlAlchemyUnitOfWork(self.session_factory)
+
+    # --- Cross-cutting -------------------------------------------------------
+
+    @cached_property
+    def audit_writer(self) -> AuditWriter:
+        return AuditWriter(
+            uow_factory=self.unit_of_work,
+            repo_factory=SqlAuditLogRepository,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def guard(self) -> AccessGuard:
+        return AccessGuard(denial_recorder=self.audit_writer.denial_recorder())
+
+    # --- Services ------------------------------------------------------------
+
+    @cached_property
+    def auth_service(self) -> AuthService:
+        return AuthService(
+            uow_factory=self.unit_of_work,
+            orgs=SqlOrganizationRepository,
+            users=SqlUserRepository,
+            sessions=SqlSessionRepository,
+            invitations=SqlInvitationRepository,
+            audit=self.audit_writer,
+            settings=self.settings,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def organization_service(self) -> OrganizationService:
+        return OrganizationService(
+            uow_factory=self.unit_of_work,
+            orgs=SqlOrganizationRepository,
+            users=SqlUserRepository,
+            sessions=SqlSessionRepository,
+            invitations=SqlInvitationRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def audit_service(self) -> AuditService:
+        return AuditService(
+            uow_factory=self.unit_of_work,
+            repo_factory=SqlAuditLogRepository,
+            guard=self.guard,
+        )
 
     def shutdown(self) -> None:
         """Release pooled connections. Idempotent."""

@@ -1,0 +1,166 @@
+"""Tenant-isolation security suite (merge blocker; ARCHITECTURE.md section 18).
+
+Two real organizations in PostgreSQL; every repository and service read/write
+path is exercised from org A against org B's identifiers and must come back
+empty / NotFound. Grows with every milestone that adds tenant-owned tables.
+"""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import text
+
+from retainx.app.container import Container
+from retainx.app.facade import AppFacade
+from retainx.core.auth_context import AuthContext
+from retainx.core.exceptions import NotFoundError
+from retainx.core.pagination import PageRequest
+from retainx.domain.enums import Role
+from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
+from retainx.features.organization.schemas import InviteUserRequest
+from retainx.infrastructure.repositories import (
+    SqlAuditLogRepository,
+    SqlInvitationRepository,
+    SqlSessionRepository,
+    SqlUserRepository,
+)
+from tests.factories import KNOWN_PASSWORD, unique_email, unique_org_name
+
+pytestmark = pytest.mark.integration
+
+
+def _register(facade: AppFacade) -> tuple[AuthResult, AuthContext]:
+    result = facade.register_organization(
+        RegisterOrgRequest(
+            organization_name=unique_org_name(),
+            email=unique_email("iso"),
+            password=KNOWN_PASSWORD,
+            full_name="Org Admin",
+        )
+    )
+    return result, facade.verify_session(result.token)
+
+
+@pytest.fixture()
+def two_orgs(app_facade: AppFacade) -> tuple[AuthResult, AuthContext, AuthResult, AuthContext]:
+    result_a, ctx_a = _register(app_facade)
+    result_b, ctx_b = _register(app_facade)
+    return result_a, ctx_a, result_b, ctx_b
+
+
+class TestRepositoryScoping:
+    def test_user_reads_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        result_a, ctx_a, result_b, ctx_b = two_orgs
+        with app_container.session_factory() as session:
+            users = SqlUserRepository(session)
+            # Existence must not leak: B's user id through A's scope is None.
+            assert users.get(ctx_a.org_id, ctx_b.user_id) is None
+            assert users.get(ctx_b.org_id, ctx_a.user_id) is None
+
+            emails_a = {u.email for u in users.list_page(ctx_a.org_id, PageRequest()).items}
+            assert result_b.user.email not in emails_a
+            assert users.count_active_admins(ctx_a.org_id) == 1
+
+    def test_invitation_reads_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        invitation = app_facade.invite_user(
+            ctx_b, InviteUserRequest(email=unique_email("iso-inv"), role=Role.ANALYST)
+        )
+        with app_container.session_factory() as session:
+            invitations = SqlInvitationRepository(session)
+            assert invitations.get(ctx_b.org_id, invitation.id) is not None
+            assert invitations.get(ctx_a.org_id, invitation.id) is None
+
+    def test_audit_listing_is_org_scoped(
+        self,
+        app_container: Container,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        with app_container.session_factory() as session:
+            audit = SqlAuditLogRepository(session)
+            page = audit.list_page(ctx_a.org_id, PageRequest(page_size=200))
+            assert page.total > 0  # registration wrote rows
+            assert all(entry.org_id == ctx_a.org_id for entry in page.items)
+            assert all(entry.actor_id != ctx_b.user_id for entry in page.items)
+
+    def test_session_revocation_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, result_b, ctx_b = two_orgs
+        with app_container.unit_of_work() as uow:
+            revoked = SqlSessionRepository(uow.session).revoke_all_for_user(
+                ctx_a.org_id, ctx_b.user_id, app_container.clock.now()
+            )
+            uow.commit()
+        assert revoked == 0
+        # B's session must still verify after A's revocation attempt.
+        assert app_facade.verify_session(result_b.token).user_id == ctx_b.user_id
+
+
+class TestServiceScoping:
+    def test_cross_org_user_management_is_not_found(
+        self,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        with pytest.raises(NotFoundError):
+            app_facade.set_user_role(ctx_a, ctx_b.user_id, Role.READONLY)
+        with pytest.raises(NotFoundError):
+            app_facade.deactivate_user(ctx_a, ctx_b.user_id)
+
+    def test_get_org_returns_only_own_org(
+        self,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        result_a, ctx_a, result_b, ctx_b = two_orgs
+        assert app_facade.get_org(ctx_a).id == result_a.organization.id
+        assert app_facade.get_org(ctx_b).id == result_b.organization.id
+
+    def test_audit_dtos_never_reference_other_org_actors(
+        self,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        page = app_facade.list_audit_logs(ctx_a, PageRequest(page_size=200))
+        actor_ids = {entry.actor_id for entry in page.items}
+        assert ctx_b.user_id not in actor_ids
+
+
+class TestTenantGucPlumbing:
+    """RLS layer-3 plumbing: the GUC is transaction-local (policies land in M3)."""
+
+    def test_bind_org_sets_transaction_local_guc(
+        self,
+        app_container: Container,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, _ = two_orgs
+        with app_container.unit_of_work() as uow:
+            uow.bind_org(ctx_a.org_id)
+            value = uow.session.execute(
+                text("SELECT current_setting('app.current_org', true)")
+            ).scalar_one()
+            assert value == str(ctx_a.org_id)
+
+        # A new transaction must not inherit the binding.
+        with app_container.unit_of_work() as uow:
+            value = uow.session.execute(
+                text("SELECT current_setting('app.current_org', true)")
+            ).scalar_one_or_none()
+            assert value in (None, "")

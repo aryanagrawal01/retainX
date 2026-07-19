@@ -1515,7 +1515,7 @@ The Copilot is deliberately **not** a free-form LLM in v1.0. Pipeline: normalize
 
 ### 17.5 Audit
 
-Every mutating service method and every auth event writes an audit row in the same transaction. Audit is append-only (no update/delete paths exist in code; DB role for the app lacks UPDATE/DELETE on `audit_logs`).
+Every mutating service method and every auth event writes an audit row in the same transaction. Denied actions and failed logins are the exception: their use-case transaction rolls back, so their audit rows are written through a detached short-lived transaction (ADR-0003). Audit is append-only (no update/delete paths exist in code; UPDATE/DELETE are revoked on `audit_logs` at the database level).
 
 ---
 
@@ -1527,7 +1527,7 @@ Defense in depth, four layers:
 
 1. **AuthContext** — `org_id` comes only from the verified JWT/session, never from client input. No service method accepts an org_id parameter from the UI.
 2. **Repository enforcement** — `OrgScopedRepository` makes unscoped queries unrepresentable (§14.2). Cross-aggregate joins always join through org-scoped selectables.
-3. **PostgreSQL Row-Level Security** — RLS policies on all tenant tables keyed to `current_setting('app.current_org')`, set per transaction by the UoW. Even a buggy query cannot cross tenants.
+3. **PostgreSQL Row-Level Security** — RLS policies on business-data tenant tables keyed to `current_setting('app.current_org')`, set per transaction by `UnitOfWork.bind_org()`. Even a buggy query cannot cross tenants. Identity tables (users, sessions, invitations) are exempt by design: login, session verification, and invitation acceptance are pre-authentication flows where the org is unknowable until the row is found; these lookups are keyed by unguessable credentials and named `*_global` in the repository protocols (ADR-0003). Policies begin with M3's customer tables.
 4. **Test enforcement** — the tenant-isolation test suite creates two orgs, exercises every repository method and every service read path from org A against org B's ids, and asserts `NotFoundError`/empty results. This suite is a merge blocker.
 
 Additional isolation surfaces: model artifacts stored under `/{org_id}/...` paths; report/error files likewise; notifications, Copilot resolvers, and exports all flow through org-scoped services. Attempted cross-tenant access raises `TenantIsolationError` and is audit-logged with severity `security`.

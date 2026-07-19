@@ -1,0 +1,54 @@
+"""Central RBAC guard — the single authorization mechanism (section 17.2).
+
+The permission matrix mirrors ARCHITECTURE.md section 17.3 exactly.
+Deny-by-default: a permission missing from the matrix is denied for every
+role. UI role-gating is cosmetic; this module is the enforcement point.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from enum import StrEnum
+from typing import Final
+
+from retainx.core.auth_context import AuthContext
+from retainx.core.exceptions import PermissionDeniedError
+from retainx.domain.enums import Role
+
+_ALL_ROLES: Final[frozenset[Role]] = frozenset(Role)
+
+
+class Permission(StrEnum):
+    """Named capabilities; grows as milestones add guarded surfaces."""
+
+    ORG_VIEW = "org.view"
+    ORG_MANAGE = "org.manage"  # org profile, users, roles, invitations
+    AUDIT_VIEW = "audit.view"
+
+
+PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
+    Permission.ORG_VIEW: _ALL_ROLES,
+    Permission.ORG_MANAGE: frozenset({Role.ADMIN}),
+    Permission.AUDIT_VIEW: frozenset({Role.ADMIN}),
+}
+
+
+def is_allowed(role: Role, permission: Permission) -> bool:
+    return role in PERMISSION_MATRIX.get(permission, frozenset())
+
+
+class AccessGuard:
+    """Checks permissions and audit-logs denials (FR-RBAC-03).
+
+    The denial recorder writes in its own transaction, because the denied
+    use case's transaction is rolled back by the raised exception.
+    """
+
+    def __init__(self, denial_recorder: Callable[[AuthContext, str], None]) -> None:
+        self._record_denial = denial_recorder
+
+    def require(self, ctx: AuthContext, permission: Permission) -> None:
+        if is_allowed(ctx.role, permission):
+            return
+        self._record_denial(ctx, permission.value)
+        raise PermissionDeniedError(action=permission.value, role=ctx.role.value)

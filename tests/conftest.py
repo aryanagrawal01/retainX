@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import create_engine
@@ -16,6 +17,11 @@ from sqlalchemy.engine import Engine
 
 from retainx.config.settings import Settings
 from retainx.domain.enums import Environment
+
+if TYPE_CHECKING:
+    from retainx.app.container import Container
+    from retainx.app.facade import AppFacade
+    from retainx.core.time import FixedClock
 
 TEST_JWT_SECRET = "unit-test-secret-0123456789-0123456789-0123456789"
 
@@ -66,3 +72,53 @@ def db_engine(test_db_url: str) -> Iterator[Engine]:
     engine = create_engine(test_db_url, pool_pre_ping=True)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def migrated_db(test_db_url: str, alembic_ini_path: Path) -> None:
+    from alembic import command
+    from alembic.config import Config as AlembicConfig
+
+    config = AlembicConfig(str(alembic_ini_path))
+    config.set_main_option("sqlalchemy.url", test_db_url)
+    command.upgrade(config, "head")
+
+
+@pytest.fixture(scope="session")
+def app_container(
+    test_db_url: str, alembic_ini_path: Path, migrated_db: None
+) -> Iterator[Container]:
+    """Shared container with the real system clock, for time-independent tests."""
+    from retainx.app.container import Container
+
+    container = Container(
+        settings=SettingsFactory.build(database_url=test_db_url, alembic_ini=alembic_ini_path)
+    )
+    yield container
+    container.shutdown()
+
+
+@pytest.fixture(scope="session")
+def app_facade(app_container: Container) -> AppFacade:
+    from retainx.app.facade import AppFacade
+
+    return AppFacade(app_container)
+
+
+@pytest.fixture()
+def clocked_container(
+    test_db_url: str, alembic_ini_path: Path, migrated_db: None
+) -> Iterator[tuple[Container, FixedClock]]:
+    """Fresh container per test with a controllable clock, for expiry tests."""
+    from datetime import UTC, datetime
+
+    from retainx.app.container import Container
+    from retainx.core.time import FixedClock
+
+    clock = FixedClock(datetime.now(UTC))
+    container = Container(
+        settings=SettingsFactory.build(database_url=test_db_url, alembic_ini=alembic_ini_path),
+        clock=clock,
+    )
+    yield container, clock
+    container.shutdown()

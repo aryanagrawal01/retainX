@@ -1,0 +1,107 @@
+"""Fully-faked service graph for unit tests: real services + in-memory repos.
+
+Mirrors the container's wiring exactly, minus the database.
+"""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+from retainx.core.auth_context import AuthContext
+from retainx.core.authz import AccessGuard
+from retainx.core.time import FixedClock
+from retainx.domain.entities import Organization, User
+from retainx.domain.enums import Role
+from retainx.features.audit.service import AuditService, AuditWriter
+from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
+from retainx.features.auth.service import AuthService
+from retainx.features.organization.service import OrganizationService
+from tests.conftest import SettingsFactory
+from tests.factories import FIXED_NOW, KNOWN_PASSWORD, make_org, make_user, unique_email
+from tests.fakes import (
+    FakeUowFactory,
+    InMemoryAuditLogRepository,
+    InMemoryInvitationRepository,
+    InMemoryOrganizationRepository,
+    InMemorySessionRepository,
+    InMemoryUserRepository,
+)
+
+
+class Harness:
+    def __init__(self) -> None:
+        # Set by tests that need to reference the org they seeded last
+        # (e.g. the RBAC matrix suite's per-case data setup).
+        self.last_org: Organization | None = None
+        self.clock = FixedClock(FIXED_NOW)
+        self.settings = SettingsFactory.build()
+        self.uow_factory = FakeUowFactory()
+        self.orgs = InMemoryOrganizationRepository()
+        self.users = InMemoryUserRepository()
+        self.sessions = InMemorySessionRepository()
+        self.invitations = InMemoryInvitationRepository()
+        self.audit_repo = InMemoryAuditLogRepository()
+
+        self.audit = AuditWriter(
+            uow_factory=self.uow_factory,
+            repo_factory=lambda _session: self.audit_repo,
+            clock=self.clock,
+        )
+        self.guard = AccessGuard(denial_recorder=self.audit.denial_recorder())
+        self.auth = AuthService(
+            uow_factory=self.uow_factory,
+            orgs=lambda _s: self.orgs,
+            users=lambda _s: self.users,
+            sessions=lambda _s: self.sessions,
+            invitations=lambda _s: self.invitations,
+            audit=self.audit,
+            settings=self.settings,
+            clock=self.clock,
+        )
+        self.org_service = OrganizationService(
+            uow_factory=self.uow_factory,
+            orgs=lambda _s: self.orgs,
+            users=lambda _s: self.users,
+            sessions=lambda _s: self.sessions,
+            invitations=lambda _s: self.invitations,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
+        )
+        self.audit_service = AuditService(
+            uow_factory=self.uow_factory,
+            repo_factory=lambda _s: self.audit_repo,
+            guard=self.guard,
+        )
+
+    # --- Conveniences --------------------------------------------------------
+
+    def register(
+        self,
+        email: str | None = None,
+        org_name: str = "Acme Corp",
+        password: str = KNOWN_PASSWORD,
+    ) -> AuthResult:
+        return self.auth.register_organization(
+            RegisterOrgRequest(
+                organization_name=org_name,
+                email=email or unique_email(),
+                password=password,
+                full_name="First Admin",
+            )
+        )
+
+    def seed_org(self) -> Organization:
+        org = make_org()
+        self.orgs.add(org)
+        self.last_org = org
+        return org
+
+    def seed_member(self, org: Organization, role: Role = Role.ANALYST) -> User:
+        user = make_user(org.id, role=role)
+        self.users.add(user)
+        return user
+
+    def ctx_for(self, user: User) -> AuthContext:
+        """Direct context; guard checks need no live session row."""
+        return AuthContext(user_id=user.id, org_id=user.org_id, role=user.role, session_id=uuid4())
