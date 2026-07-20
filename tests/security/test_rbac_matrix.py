@@ -14,10 +14,19 @@ import pytest
 from retainx.core.authz import PERMISSION_MATRIX, Permission
 from retainx.core.exceptions import PermissionDeniedError
 from retainx.core.pagination import PageRequest
-from retainx.domain.enums import Role
+from retainx.domain.enums import ImportEntityType, Role
+from retainx.domain.read_models import CustomerFilter
 from retainx.features.organization.schemas import InviteUserRequest, UpdateOrgRequest
 from tests.factories import unique_email
 from tests.harness import Harness
+
+_CUSTOMER_CSV = b"external_customer_id,name,mrr,status\nC1,Acme,100,active\n"
+_CUSTOMER_MAPPING = {
+    "external_customer_id": "external_customer_id",
+    "name": "name",
+    "mrr": "mrr",
+    "status": "status",
+}
 
 # Every guarded method: (label, permission, invoker). The invoker sets up any
 # data the ALLOWED path needs, so a pass truly exercises the method body.
@@ -56,6 +65,30 @@ def _list_audit(h: Harness, ctx: object) -> object:
     return h.audit_service.list_page(ctx, PageRequest())  # type: ignore[arg-type]
 
 
+def _import_preview(h: Harness, ctx: object) -> object:
+    return h.import_service.preview(  # type: ignore[arg-type]
+        ctx, ImportEntityType.CUSTOMERS, "c.csv", _CUSTOMER_CSV
+    )
+
+
+def _import_create(h: Harness, ctx: object) -> object:
+    return h.import_service.create_import_job(  # type: ignore[arg-type]
+        ctx, ImportEntityType.CUSTOMERS, "c.csv", _CUSTOMER_CSV, _CUSTOMER_MAPPING
+    )
+
+
+def _import_list(h: Harness, ctx: object) -> object:
+    return h.import_service.list_jobs(ctx, PageRequest())  # type: ignore[arg-type]
+
+
+def _customer_list(h: Harness, ctx: object) -> object:
+    return h.customer_service.list_customers(ctx, CustomerFilter(), PageRequest())  # type: ignore[arg-type]
+
+
+def _customer_stats(h: Harness, ctx: object) -> object:
+    return h.customer_service.stats(ctx)  # type: ignore[arg-type]
+
+
 GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
     ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
@@ -64,6 +97,11 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.set_user_role", Permission.ORG_MANAGE, _set_user_role),
     ("OrganizationService.deactivate_user", Permission.ORG_MANAGE, _deactivate_user),
     ("AuditService.list_page", Permission.AUDIT_VIEW, _list_audit),
+    ("ImportService.preview", Permission.DATA_IMPORT, _import_preview),
+    ("ImportService.create_import_job", Permission.DATA_IMPORT, _import_create),
+    ("ImportService.list_jobs", Permission.DATA_IMPORT, _import_list),
+    ("CustomerService.list_customers", Permission.CUSTOMER_VIEW, _customer_list),
+    ("CustomerService.stats", Permission.CUSTOMER_VIEW, _customer_stats),
 ]
 
 
@@ -72,6 +110,8 @@ def test_matrix_matches_architecture_document() -> None:
     assert PERMISSION_MATRIX[Permission.ORG_VIEW] == frozenset(Role)
     assert PERMISSION_MATRIX[Permission.ORG_MANAGE] == frozenset({Role.ADMIN})
     assert PERMISSION_MATRIX[Permission.AUDIT_VIEW] == frozenset({Role.ADMIN})
+    assert PERMISSION_MATRIX[Permission.CUSTOMER_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.DATA_IMPORT] == frozenset({Role.ADMIN, Role.ANALYST})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

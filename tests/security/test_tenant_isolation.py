@@ -15,7 +15,8 @@ from retainx.app.facade import AppFacade
 from retainx.core.auth_context import AuthContext
 from retainx.core.exceptions import NotFoundError
 from retainx.core.pagination import PageRequest
-from retainx.domain.enums import Role
+from retainx.domain.enums import ImportEntityType, Role
+from retainx.domain.read_models import CustomerFilter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.organization.schemas import InviteUserRequest
 from retainx.infrastructure.repositories import (
@@ -141,9 +142,37 @@ class TestServiceScoping:
         actor_ids = {entry.actor_id for entry in page.items}
         assert ctx_b.user_id not in actor_ids
 
+    def test_customers_and_jobs_cannot_cross_orgs(
+        self,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        # Org B imports a customer; org A must never see it.
+        content = b"external_customer_id,name,mrr\nB1,Beta,500\n"
+        mapping = {
+            "external_customer_id": "external_customer_id",
+            "name": "name",
+            "mrr": "mrr",
+        }
+        job_b = app_facade.create_import_job(
+            ctx_b, ImportEntityType.CUSTOMERS, "b.csv", content, mapping
+        )
+        app_facade.validate_import_job(ctx_b, job_b.id)
+        app_facade.execute_import_job(ctx_b, job_b.id)
+
+        assert app_facade.customer_stats(ctx_a).total == 0
+        assert app_facade.list_customers(ctx_a, CustomerFilter(), PageRequest()).total == 0
+        # Org A cannot read org B's import job or its data profile.
+        with pytest.raises(NotFoundError):
+            app_facade.get_import_job(ctx_a, job_b.id)
+        with pytest.raises(NotFoundError):
+            app_facade.get_data_profile(ctx_a, job_b.id)
+
 
 class TestTenantGucPlumbing:
-    """RLS layer-3 plumbing: the GUC is transaction-local (policies land in M3)."""
+    """RLS layer-3 plumbing: the GUC is transaction-local. DB-level policy
+    enforcement on business tables is proven in tests/security/test_rls.py."""
 
     def test_bind_org_sets_transaction_local_guc(
         self,

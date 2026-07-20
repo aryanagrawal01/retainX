@@ -13,7 +13,8 @@ import retainx
 from retainx.app.container import Container
 from retainx.core.auth_context import AuthContext
 from retainx.core.pagination import Page, PageRequest
-from retainx.domain.enums import Environment, Role
+from retainx.domain.enums import Environment, ImportEntityType, Role
+from retainx.domain.read_models import CustomerFilter
 from retainx.features.audit.schemas import AuditLogDTO
 from retainx.features.auth.schemas import (
     AcceptInviteRequest,
@@ -22,6 +23,17 @@ from retainx.features.auth.schemas import (
     LoginRequest,
     RegisterOrgRequest,
     UserDTO,
+)
+from retainx.features.customers.schemas import (
+    CustomerDTO,
+    CustomerStatsDTO,
+    CustomerSummaryDTO,
+)
+from retainx.features.imports.schemas import (
+    DataProfileDTO,
+    ImportJobDTO,
+    ImportPreviewDTO,
+    ValidationReportDTO,
 )
 from retainx.features.organization.schemas import (
     InvitationDTO,
@@ -106,3 +118,53 @@ class AppFacade:
         self, ctx: AuthContext, page: PageRequest, action: str | None = None
     ) -> Page[AuditLogDTO]:
         return self._container.audit_service.list_page(ctx, page, action)
+
+    # --- Imports -------------------------------------------------------------
+
+    def preview_import(
+        self, ctx: AuthContext, entity_type: ImportEntityType, filename: str, content: bytes
+    ) -> ImportPreviewDTO:
+        return self._container.import_service.preview(ctx, entity_type, filename, content)
+
+    def create_import_job(
+        self,
+        ctx: AuthContext,
+        entity_type: ImportEntityType,
+        filename: str,
+        content: bytes,
+        mapping: dict[str, str],
+    ) -> ImportJobDTO:
+        return self._container.import_service.create_import_job(
+            ctx, entity_type, filename, content, mapping
+        )
+
+    def validate_import_job(self, ctx: AuthContext, job_id: UUID) -> ValidationReportDTO:
+        return self._container.import_service.validate_job(ctx, job_id)
+
+    def execute_import_job(self, ctx: AuthContext, job_id: UUID) -> ImportJobDTO:
+        return self._container.import_service.execute_job(ctx, job_id)
+
+    def get_import_job(self, ctx: AuthContext, job_id: UUID) -> ImportJobDTO:
+        return self._container.import_service.get_job(ctx, job_id)
+
+    def list_import_jobs(self, ctx: AuthContext, page: PageRequest) -> Page[ImportJobDTO]:
+        return self._container.import_service.list_jobs(ctx, page)
+
+    def get_data_profile(self, ctx: AuthContext, job_id: UUID) -> DataProfileDTO:
+        return self._container.import_service.get_profile(ctx, job_id)
+
+    def download_error_report(self, ctx: AuthContext, job_id: UUID) -> bytes:
+        return self._container.import_service.download_error_report(ctx, job_id)
+
+    # --- Customers -----------------------------------------------------------
+
+    def list_customers(
+        self, ctx: AuthContext, filter_: CustomerFilter, page: PageRequest
+    ) -> Page[CustomerSummaryDTO]:
+        return self._container.customer_service.list_customers(ctx, filter_, page)
+
+    def get_customer(self, ctx: AuthContext, customer_id: UUID) -> CustomerDTO:
+        return self._container.customer_service.get_customer(ctx, customer_id)
+
+    def customer_stats(self, ctx: AuthContext) -> CustomerStatsDTO:
+        return self._container.customer_service.stats(ctx)

@@ -15,13 +15,21 @@ from sqlalchemy.orm import Session, sessionmaker
 from retainx.config.settings import Settings, load_settings
 from retainx.core.authz import AccessGuard
 from retainx.core.time import Clock, SystemClock
+from retainx.domain.interfaces.gateways import FileStore
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.service import AuthService
+from retainx.features.customers.service import CustomerService
+from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
 from retainx.infrastructure.db.engine import create_db_engine
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork, create_session_factory
+from retainx.infrastructure.file_store import LocalFileStore
 from retainx.infrastructure.repositories import (
     SqlAuditLogRepository,
+    SqlCustomerRepository,
+    SqlDataProfileRepository,
+    SqlEventRepository,
+    SqlImportJobRepository,
     SqlInvitationRepository,
     SqlOrganizationRepository,
     SqlSessionRepository,
@@ -63,6 +71,10 @@ class Container:
     def guard(self) -> AccessGuard:
         return AccessGuard(denial_recorder=self.audit_writer.denial_recorder())
 
+    @cached_property
+    def file_store(self) -> FileStore:
+        return LocalFileStore(self.settings.data_dir)
+
     # --- Services ------------------------------------------------------------
 
     @cached_property
@@ -96,6 +108,29 @@ class Container:
         return AuditService(
             uow_factory=self.unit_of_work,
             repo_factory=SqlAuditLogRepository,
+            guard=self.guard,
+        )
+
+    @cached_property
+    def import_service(self) -> ImportService:
+        return ImportService(
+            uow_factory=self.unit_of_work,
+            jobs=SqlImportJobRepository,
+            profiles=SqlDataProfileRepository,
+            customers=SqlCustomerRepository,
+            events=SqlEventRepository,
+            file_store=self.file_store,
+            audit=self.audit_writer,
+            guard=self.guard,
+            settings=self.settings,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def customer_service(self) -> CustomerService:
+        return CustomerService(
+            uow_factory=self.unit_of_work,
+            customers=SqlCustomerRepository,
             guard=self.guard,
         )
 

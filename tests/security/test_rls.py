@@ -1,0 +1,155 @@
+"""PostgreSQL row-level security enforcement on business tables (ADR-0003).
+
+Proves isolation layer 3 works at the *database* level, independent of the
+repository's WHERE clause: without the ``app.current_org`` GUC set, business
+rows are invisible (fail closed); with it set, only the matching org's rows are
+visible; and an INSERT whose org_id differs from the GUC is rejected by the
+policy's WITH CHECK clause.
+
+The application connects as the database superuser in the Docker/CI image, and
+superusers bypass RLS even under FORCE. So these assertions run inside a
+transaction that has switched to a dedicated non-superuser probe role via
+``SET LOCAL ROLE`` — the honest condition under which the policies apply.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+
+from retainx.app.container import Container
+from retainx.app.facade import AppFacade
+from retainx.core.pagination import PageRequest
+from retainx.domain.entities import Customer
+from retainx.domain.enums import CustomerStatus
+from retainx.domain.read_models import CustomerFilter, CustomerUpsert
+from retainx.features.auth.schemas import RegisterOrgRequest
+from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork
+from retainx.infrastructure.repositories import SqlCustomerRepository
+from tests.factories import KNOWN_PASSWORD, unique_email, unique_org_name
+
+pytestmark = pytest.mark.integration
+
+_PROBE_ROLE = "retainx_rls_probe"
+_RLS_TABLES = (
+    "customers",
+    "transactions",
+    "usage_events",
+    "support_tickets",
+    "payments",
+    "nps_responses",
+    "import_jobs",
+    "data_profiles",
+)
+
+
+@pytest.fixture(scope="module")
+def probe_role(app_container: Container) -> Iterator[str]:
+    """A non-superuser role the RLS tests switch into via SET LOCAL ROLE."""
+    grants = ", ".join(_RLS_TABLES)
+    with app_container.engine.connect() as conn:
+        conn.execution_options(isolation_level="AUTOCOMMIT")
+        conn.execute(
+            text(
+                f"DO $$ BEGIN "
+                f"IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='{_PROBE_ROLE}') "
+                f"THEN CREATE ROLE {_PROBE_ROLE} NOLOGIN; END IF; END $$;"
+            )
+        )
+        conn.execute(text(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {grants} TO {_PROBE_ROLE}"))
+        conn.execute(text(f"GRANT SELECT ON organizations TO {_PROBE_ROLE}"))
+        conn.commit()
+    yield _PROBE_ROLE
+    with app_container.engine.connect() as conn:
+        conn.execution_options(isolation_level="AUTOCOMMIT")
+        conn.execute(text(f"DROP OWNED BY {_PROBE_ROLE}"))
+        conn.execute(text(f"DROP ROLE IF EXISTS {_PROBE_ROLE}"))
+        conn.commit()
+
+
+def _register(app_facade: AppFacade) -> UUID:
+    result = app_facade.register_organization(
+        RegisterOrgRequest(
+            organization_name=unique_org_name(),
+            email=unique_email("rls"),
+            password=KNOWN_PASSWORD,
+            full_name="RLS Admin",
+        )
+    )
+    return result.organization.id
+
+
+@pytest.fixture()
+def two_orgs(app_facade: AppFacade) -> tuple[UUID, UUID]:
+    return _register(app_facade), _register(app_facade)
+
+
+def _seed_customer(container: Container, org_id: UUID, external_id: str) -> None:
+    # Seeded as the superuser (RLS bypassed) so the probe-role assertions can
+    # then prove RLS blocks/permits reads correctly.
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlCustomerRepository(uow.session).upsert_batch(
+            org_id,
+            [CustomerUpsert(external_customer_id=external_id, name="Acme", mrr=Decimal("100"))],
+        )
+        uow.commit()
+
+
+def _as_probe(uow: SqlAlchemyUnitOfWork) -> None:
+    uow.session.execute(text(f"SET LOCAL ROLE {_PROBE_ROLE}"))
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_unset_guc_sees_no_rows(app_container: Container, two_orgs: tuple[UUID, UUID]) -> None:
+    org_a, _ = two_orgs
+    _seed_customer(app_container, org_a, "C1")
+    with app_container.unit_of_work() as uow:
+        _as_probe(uow)  # non-superuser; RLS applies. No GUC set -> fail closed.
+        result = SqlCustomerRepository(uow.session).search(org_a, CustomerFilter(), PageRequest())
+    assert result.total == 0
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_guc_scopes_to_bound_org(app_container: Container, two_orgs: tuple[UUID, UUID]) -> None:
+    org_a, org_b = two_orgs
+    _seed_customer(app_container, org_a, "C1")
+
+    with app_container.unit_of_work() as uow:
+        _as_probe(uow)
+        uow.bind_org(org_a)
+        visible = SqlCustomerRepository(uow.session).search(org_a, CustomerFilter(), PageRequest())
+    assert visible.total == 1
+
+    with app_container.unit_of_work() as uow:
+        _as_probe(uow)
+        uow.bind_org(org_b)
+        hidden = SqlCustomerRepository(uow.session).search(org_a, CustomerFilter(), PageRequest())
+    assert hidden.total == 0
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_with_check_blocks_foreign_org_insert(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    with pytest.raises(DBAPIError), app_container.unit_of_work() as uow:
+        _as_probe(uow)
+        uow.bind_org(org_a)
+        uow.session.add(
+            Customer(
+                id=uuid4(),
+                org_id=org_b,  # foreign org while bound to A
+                external_customer_id="SMUGGLED",
+                name="Smuggled",
+                mrr=Decimal("0"),
+                status=CustomerStatus.ACTIVE,
+                attributes={},
+            )
+        )
+        uow.commit()

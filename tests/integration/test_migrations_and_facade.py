@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config as AlembicConfig
@@ -55,8 +56,11 @@ def _flatten(diffs: list[Any]) -> Iterator[Any]:
 def _is_meaningful(diff: Any) -> bool:
     if "m1_roundtrip" in str(diff):
         return False  # test-only table registered on Base.metadata by another module
-    # Enum(native_enum=False) legitimately reflects as VARCHAR.
-    return not (diff[0] == "modify_type" and diff[3] == "role")
+    # Enum(native_enum=False) is stored as VARCHAR + CHECK, so every such
+    # column reflects back as VARCHAR and shows a spurious type diff.
+    if isinstance(diff, tuple) and diff and diff[0] == "modify_type":
+        return not isinstance(diff[-1], sa.Enum)
+    return True
 
 
 def test_migrations_match_orm_metadata(alembic_config: AlembicConfig, db_engine: Engine) -> None:

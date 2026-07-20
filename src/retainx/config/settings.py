@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # bcrypt work factor (NFR-07 requires >= 12).
     bcrypt_rounds: int = Field(default=12, ge=12, le=16)
 
+    # Root of the on-disk file store (uploads, error reports, model/report
+    # artifacts). Org-partitioned subdirectories live under here (section 18).
+    data_dir: Path = Path("var")
+
     # Path to alembic.ini, used by readiness checks to compare the database
     # revision against the migration head.
     alembic_ini: Path = Path("alembic.ini")

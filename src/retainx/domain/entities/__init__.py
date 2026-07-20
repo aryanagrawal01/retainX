@@ -5,6 +5,15 @@ Alembic autogeneration and ``create_all`` in tests.
 """
 
 from retainx.domain.entities.base import Base, OrgScopedMixin, TimestampMixin
+from retainx.domain.entities.customer import Customer
+from retainx.domain.entities.events import (
+    NpsResponse,
+    Payment,
+    SupportTicket,
+    Transaction,
+    UsageEvent,
+)
+from retainx.domain.entities.imports import DataProfile, ImportJob
 from retainx.domain.entities.organization import Organization
 from retainx.domain.entities.platform import AuditLog
 from retainx.domain.entities.user import Invitation, User, UserSession
@@ -12,10 +21,18 @@ from retainx.domain.entities.user import Invitation, User, UserSession
 __all__ = [
     "AuditLog",
     "Base",
+    "Customer",
+    "DataProfile",
+    "ImportJob",
     "Invitation",
+    "NpsResponse",
     "Organization",
     "OrgScopedMixin",
+    "Payment",
+    "SupportTicket",
     "TimestampMixin",
+    "Transaction",
+    "UsageEvent",
     "User",
     "UserSession",
 ]

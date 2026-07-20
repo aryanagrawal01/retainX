@@ -14,7 +14,12 @@ from retainx.features.auth.passwords import hash_password
 KNOWN_PASSWORD = "Sup3rSecret!Pass"
 KNOWN_PASSWORD_HASH = hash_password(KNOWN_PASSWORD, rounds=12)
 
-FIXED_NOW = datetime(2026, 7, 19, 12, 0, tzinfo=UTC)
+# Anchored to real "now" (captured once at import) rather than a hardcoded
+# calendar date: the FixedClock drives session expires_at, but PyJWT validates
+# the token's `exp` against the wall clock, so the two must stay aligned or a
+# freshly minted token reads as already expired. Relative advancement — what
+# the expiry/lockout tests actually assert — is unaffected.
+FIXED_NOW = datetime.now(UTC).replace(microsecond=0)
 
 
 def unique_email(prefix: str = "user") -> str:

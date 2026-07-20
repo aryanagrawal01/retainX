@@ -10,12 +10,33 @@ unguessable credential (unique email or a 256-bit token hash).
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from retainx.core.pagination import Page, PageRequest
-from retainx.domain.entities import AuditLog, Invitation, Organization, User, UserSession
+from retainx.domain.entities import (
+    AuditLog,
+    Customer,
+    DataProfile,
+    ImportJob,
+    Invitation,
+    Organization,
+    User,
+    UserSession,
+)
+from retainx.domain.read_models import (
+    CustomerFilter,
+    CustomerUpsert,
+    InsertResult,
+    NpsResponseInsert,
+    PaymentInsert,
+    SupportTicketInsert,
+    TransactionInsert,
+    UpsertResult,
+    UsageEventInsert,
+)
 
 
 class OrganizationRepository(Protocol):
@@ -61,3 +82,57 @@ class AuditLogRepository(Protocol):
     def list_page(
         self, org_id: UUID, page: PageRequest, action: str | None = None
     ) -> Page[AuditLog]: ...
+
+
+class CustomerRepository(Protocol):
+    def get(self, org_id: UUID, customer_id: UUID) -> Customer | None: ...
+    def get_by_external_id(self, org_id: UUID, external_id: str) -> Customer | None: ...
+    def search(self, org_id: UUID, f: CustomerFilter, page: PageRequest) -> Page[Customer]: ...
+    def upsert_batch(self, org_id: UUID, rows: Sequence[CustomerUpsert]) -> UpsertResult: ...
+    def count_by_status(self, org_id: UUID) -> Mapping[str, int]: ...
+    def id_map_for_external_ids(
+        self, org_id: UUID, external_ids: Sequence[str]
+    ) -> Mapping[str, UUID]:
+        """Resolve external ids to customer ids, so event imports can attach
+        rows to existing customers (unmatched ids are simply absent)."""
+        ...
+
+
+class EventRepository(Protocol):
+    """Append-only inserts for the five customer event streams.
+
+    Each method resolves ``external_customer_id`` to an existing customer via
+    the customer repository's id map; rows referencing unknown customers are
+    reported as unmatched rather than inserted.
+    """
+
+    def insert_transactions(
+        self, org_id: UUID, id_map: Mapping[str, UUID], rows: Sequence[TransactionInsert]
+    ) -> InsertResult: ...
+    def insert_usage_events(
+        self, org_id: UUID, id_map: Mapping[str, UUID], rows: Sequence[UsageEventInsert]
+    ) -> InsertResult: ...
+    def insert_support_tickets(
+        self, org_id: UUID, id_map: Mapping[str, UUID], rows: Sequence[SupportTicketInsert]
+    ) -> InsertResult: ...
+    def insert_payments(
+        self, org_id: UUID, id_map: Mapping[str, UUID], rows: Sequence[PaymentInsert]
+    ) -> InsertResult: ...
+    def insert_nps_responses(
+        self, org_id: UUID, id_map: Mapping[str, UUID], rows: Sequence[NpsResponseInsert]
+    ) -> InsertResult: ...
+
+
+class ImportJobRepository(Protocol):
+    def add(self, job: ImportJob) -> None: ...
+    def get(self, org_id: UUID, job_id: UUID) -> ImportJob | None: ...
+    def list_page(self, org_id: UUID, page: PageRequest) -> Page[ImportJob]: ...
+
+
+class DataProfileRepository(Protocol):
+    def add(self, profile: DataProfile) -> None: ...
+    def get_for_job(self, org_id: UUID, import_job_id: UUID) -> DataProfile | None: ...
+    def latest_for_entity(self, org_id: UUID, entity_type: str) -> DataProfile | None:
+        """Most recent completed profile for a given entity type, used as the
+        drift baseline for the next import (FR-IMP-07)."""
+        ...

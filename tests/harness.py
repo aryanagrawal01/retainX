@@ -15,6 +15,8 @@ from retainx.domain.enums import Role
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.auth.service import AuthService
+from retainx.features.customers.service import CustomerService
+from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
 from tests.conftest import SettingsFactory
 from tests.factories import FIXED_NOW, KNOWN_PASSWORD, make_org, make_user, unique_email
@@ -25,6 +27,13 @@ from tests.fakes import (
     InMemoryOrganizationRepository,
     InMemorySessionRepository,
     InMemoryUserRepository,
+)
+from tests.fakes_imports import (
+    InMemoryCustomerRepository,
+    InMemoryDataProfileRepository,
+    InMemoryEventRepository,
+    InMemoryFileStore,
+    InMemoryImportJobRepository,
 )
 
 
@@ -71,6 +80,30 @@ class Harness:
         self.audit_service = AuditService(
             uow_factory=self.uow_factory,
             repo_factory=lambda _s: self.audit_repo,
+            guard=self.guard,
+        )
+
+        # M3 customer/import graph.
+        self.customers = InMemoryCustomerRepository()
+        self.events = InMemoryEventRepository()
+        self.jobs = InMemoryImportJobRepository()
+        self.profiles = InMemoryDataProfileRepository()
+        self.file_store = InMemoryFileStore()
+        self.import_service = ImportService(
+            uow_factory=self.uow_factory,
+            jobs=lambda _s: self.jobs,
+            profiles=lambda _s: self.profiles,
+            customers=lambda _s: self.customers,
+            events=lambda _s: self.events,
+            file_store=self.file_store,
+            audit=self.audit,
+            guard=self.guard,
+            settings=self.settings,
+            clock=self.clock,
+        )
+        self.customer_service = CustomerService(
+            uow_factory=self.uow_factory,
+            customers=lambda _s: self.customers,
             guard=self.guard,
         )
 

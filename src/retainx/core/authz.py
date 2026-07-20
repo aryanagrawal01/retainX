@@ -24,12 +24,18 @@ class Permission(StrEnum):
     ORG_VIEW = "org.view"
     ORG_MANAGE = "org.manage"  # org profile, users, roles, invitations
     AUDIT_VIEW = "audit.view"
+    CUSTOMER_VIEW = "customer.view"  # customer list, detail (all roles)
+    DATA_IMPORT = "data.import"  # upload / validate / execute imports
 
 
 PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     Permission.ORG_VIEW: _ALL_ROLES,
     Permission.ORG_MANAGE: frozenset({Role.ADMIN}),
     Permission.AUDIT_VIEW: frozenset({Role.ADMIN}),
+    # Section 17.3: dashboards / customer 360 visible to every role.
+    Permission.CUSTOMER_VIEW: _ALL_ROLES,
+    # Section 17.3: "Import data" -> Admin, Analyst.
+    Permission.DATA_IMPORT: frozenset({Role.ADMIN, Role.ANALYST}),
 }
 
 

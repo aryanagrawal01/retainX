@@ -25,3 +25,67 @@ class Environment(StrEnum):
     DEV = "dev"
     TEST = "test"
     PROD = "prod"
+
+
+class CustomerStatus(StrEnum):
+    """Lifecycle status of a customer account (ARCHITECTURE.md section 9.2)."""
+
+    ACTIVE = "active"
+    CHURNED = "churned"
+    PAUSED = "paused"
+
+
+class TransactionType(StrEnum):
+    """Kinds of monetary events on a customer (section 9.2)."""
+
+    PURCHASE = "purchase"
+    RENEWAL = "renewal"
+    UPGRADE = "upgrade"
+    DOWNGRADE = "downgrade"
+    REFUND = "refund"
+
+
+class TicketSeverity(StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class Sentiment(StrEnum):
+    POSITIVE = "positive"
+    NEUTRAL = "neutral"
+    NEGATIVE = "negative"
+
+
+class PaymentStatus(StrEnum):
+    PAID = "paid"
+    LATE = "late"
+    FAILED = "failed"
+    PENDING = "pending"
+
+
+class ImportEntityType(StrEnum):
+    """Entity kinds an import job can target (section 9.3)."""
+
+    CUSTOMERS = "customers"
+    TRANSACTIONS = "transactions"
+    USAGE = "usage"
+    TICKETS = "tickets"
+    PAYMENTS = "payments"
+    NPS = "nps"
+
+
+class ImportJobStatus(StrEnum):
+    """Import job lifecycle states (FR-IMP-04).
+
+    Transitions are enforced by a StateMachine; see
+    ``features.imports.lifecycle``.
+    """
+
+    PENDING = "pending"
+    VALIDATING = "validating"
+    IMPORTING = "importing"
+    COMPLETED = "completed"
+    PARTIALLY_COMPLETED = "partially_completed"
+    FAILED = "failed"

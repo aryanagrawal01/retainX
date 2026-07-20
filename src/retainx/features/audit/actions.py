@@ -20,4 +20,10 @@ class AuditAction(StrEnum):
     USER_ROLE_CHANGED = "user.role_changed"
     USER_DEACTIVATED = "user.deactivated"
 
+    IMPORT_CREATED = "import.created"
+    IMPORT_VALIDATED = "import.validated"
+    IMPORT_COMPLETED = "import.completed"
+    IMPORT_PARTIALLY_COMPLETED = "import.partially_completed"
+    IMPORT_FAILED = "import.failed"
+
     PERMISSION_DENIED = "permission.denied"

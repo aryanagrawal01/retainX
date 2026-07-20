@@ -86,13 +86,20 @@ def migrated_db(test_db_url: str, alembic_ini_path: Path) -> None:
 
 @pytest.fixture(scope="session")
 def app_container(
-    test_db_url: str, alembic_ini_path: Path, migrated_db: None
+    test_db_url: str,
+    alembic_ini_path: Path,
+    migrated_db: None,
+    tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[Container]:
     """Shared container with the real system clock, for time-independent tests."""
     from retainx.app.container import Container
 
     container = Container(
-        settings=SettingsFactory.build(database_url=test_db_url, alembic_ini=alembic_ini_path)
+        settings=SettingsFactory.build(
+            database_url=test_db_url,
+            alembic_ini=alembic_ini_path,
+            data_dir=tmp_path_factory.mktemp("filestore"),
+        )
     )
     yield container
     container.shutdown()

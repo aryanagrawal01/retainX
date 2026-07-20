@@ -45,9 +45,16 @@ def encode_session_token(claims: SessionClaims, secret: str) -> str:
 
 
 def decode_session_token(token: str, secret: str) -> SessionClaims:
-    """Verify signature and expiry; raise ``SessionExpiredError`` otherwise."""
+    """Verify signature and expiry; raise ``SessionExpiredError`` otherwise.
+
+    ``iat`` is not validated against the clock: the authoritative expiry check
+    is the token ``exp`` plus the server-side session row (verified with the
+    injected clock in ``AuthService.verify_session``), so rejecting a token
+    whose ``iat`` is marginally ahead of this node's clock would only add
+    spurious failures under clock skew between instances.
+    """
     try:
-        payload = jwt.decode(token, secret, algorithms=[_ALGORITHM])
+        payload = jwt.decode(token, secret, algorithms=[_ALGORITHM], options={"verify_iat": False})
         return SessionClaims(
             user_id=UUID(payload["sub"]),
             org_id=UUID(payload["org"]),

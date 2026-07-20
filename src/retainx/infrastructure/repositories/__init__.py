@@ -1,5 +1,7 @@
 """SQLAlchemy implementations of the domain repository protocols."""
 
+from retainx.infrastructure.repositories.customer import SqlCustomerRepository
+from retainx.infrastructure.repositories.events import SqlEventRepository
 from retainx.infrastructure.repositories.identity import (
     SqlAuditLogRepository,
     SqlInvitationRepository,
@@ -7,9 +9,17 @@ from retainx.infrastructure.repositories.identity import (
     SqlSessionRepository,
     SqlUserRepository,
 )
+from retainx.infrastructure.repositories.imports import (
+    SqlDataProfileRepository,
+    SqlImportJobRepository,
+)
 
 __all__ = [
     "SqlAuditLogRepository",
+    "SqlCustomerRepository",
+    "SqlDataProfileRepository",
+    "SqlEventRepository",
+    "SqlImportJobRepository",
     "SqlInvitationRepository",
     "SqlOrganizationRepository",
     "SqlSessionRepository",

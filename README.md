@@ -12,8 +12,15 @@ The full design lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — implem
 |---|---|
 | M1 — Platform Skeleton & Quality Rails | ✅ complete |
 | M2 — Identity, Tenancy & RBAC | ✅ complete |
-| M3 — Customer Domain & Import Pipeline | ⏳ next |
-| M4–M15 | planned (see ARCHITECTURE.md §28) |
+| M3 — Customer Domain & Import Pipeline | ✅ complete |
+| M4 — Data Profiling & Feature Registry | ⏳ next |
+| M5–M15 | planned (see ARCHITECTURE.md §28) |
+
+> **Deployment note:** the application must connect to PostgreSQL as a
+> non-superuser, non-`BYPASSRLS` role so row-level security is enforced
+> (ADR-0004). The dev compose stack's default superuser is fine for local
+> development, where isolation is still enforced by the org-scoped repository
+> layer and covered by tests.
 
 ## Quickstart (Docker)
 

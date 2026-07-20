@@ -20,6 +20,9 @@ dependencies = [
     "bcrypt==4.2.1",
     "pyjwt==2.10.1",
     "email-validator==2.2.0",
+    "pandas==2.2.3",
+    "numpy==2.2.1",
+    "openpyxl==3.1.5",
 ]
 
 [project.optional-dependencies]
@@ -64,6 +67,10 @@ show_error_codes = true
 
 [[tool.mypy.overrides]]
 module = ["streamlit.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["pandas.*", "numpy.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
