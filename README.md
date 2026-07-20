@@ -1,100 +1,384 @@
 # RetainX
 
-**Predict Churn. Preserve Revenue. Drive Growth.**
+Enterprise customer-retention intelligence platform. RetainX ingests customer
+and behavioural data, and is being built to predict churn, explain the drivers
+behind it, quantify revenue at risk, and recommend and measure retention
+campaigns in a closed loop.
 
-RetainX is an enterprise AI Customer Retention Intelligence Platform: it predicts customer churn, explains *why* customers are leaving, quantifies revenue at risk, recommends retention actions, simulates campaign ROI before launch, and learns from campaign outcomes in a closed loop.
+This repository is an in-progress build that follows a fixed 15-milestone plan.
+The architecture is fixed up front in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+(a 28-section design document); each milestone is implemented, tested, and
+committed as a reviewable unit. Milestones 1–3 are complete and on `main`.
 
-The full design lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — implementation follows its 15-milestone plan.
+- **Tech:** Python 3.12, PostgreSQL 16, SQLAlchemy 2.0, Streamlit, pandas, Docker
+- **Tests:** 358 (unit + PostgreSQL integration + security), ~89% line coverage
+- **Quality gates:** Black, Ruff, MyPy `--strict`, pytest — all enforced in CI
 
-## Milestone status
+---
 
-| Milestone | Status |
+## Contents
+
+- [What works today](#what-works-today)
+- [Architecture](#architecture)
+- [Security & multi-tenancy](#security--multi-tenancy)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Database & migrations](#database--migrations)
+- [Testing](#testing)
+- [Project layout](#project-layout)
+- [Development workflow](#development-workflow)
+- [Roadmap](#roadmap)
+
+---
+
+## What works today
+
+| Milestone | Scope | Status |
+|---|---|---|
+| M1 — Platform skeleton & quality rails | Clean-architecture skeleton, config, structured logging, DB/session/unit-of-work, Alembic, health checks, DI container + facade, Docker, CI | ✅ complete |
+| M2 — Identity, tenancy & RBAC | Organizations, users, sessions, invitations; JWT + server-side sessions; bcrypt auth with lockout; 5-role permission matrix; append-only audit log | ✅ complete |
+| M3 — Customer domain & import pipeline | Customer + 5 event entities; CSV/XLSX import with column mapping, validation, upsert, and job lifecycle; data profiling; PostgreSQL row-level security | ✅ complete |
+| M4 — Data profiling & feature registry | Feature registry (profiling delivered early in M3) | ⏳ next |
+| M5–M15 | Health engine, segmentation, churn/CLV models, revenue-at-risk, recommendations, campaigns, ROI simulator, dashboards, copilot, reporting, hardening | planned |
+
+Concretely, at the M3 checkpoint you can:
+
+- Register an organization (the first user becomes its admin) and sign in.
+- Invite teammates with a role; manage roles and deactivate users.
+- Upload a customer or event file (CSV/XLSX), map its columns to the canonical
+  schema, review row-level validation errors and a data-quality profile, then
+  import — with correct partial/failed outcomes.
+- Browse, filter, and inspect imported customers.
+
+The machine-learning surface (churn/CLV models, recommendations, dashboards,
+copilot) is **not built yet** — those are milestones 5–15. The platform,
+security model, and data pipeline underneath them are.
+
+---
+
+## Architecture
+
+RetainX uses a layered clean architecture. Dependencies point inward only:
+`ui → application (features) → domain`, with `infrastructure` implementing
+interfaces the domain declares.
+
+```
+Streamlit pages (ui/)
+        │  calls typed methods, receives DTOs only
+        ▼
+AppFacade  ──►  DI container (composition root)
+        │
+        ▼
+Feature services (features/*/service.py)   ← all business logic, authz, transactions
+        │
+        ▼
+Repository & gateway protocols (domain/interfaces)
+        │  implemented by
+        ▼
+SQLAlchemy repositories / file store (infrastructure/)
+        │
+        ▼
+PostgreSQL
+```
+
+A few decisions worth calling out:
+
+- **The service layer is the API.** Streamlit is the only client in this phase,
+  so there is no separate HTTP process. Every UI action goes through
+  `AppFacade`, which delegates to feature services. Each service method takes an
+  `AuthContext` (identity derived from the verified JWT) and returns Pydantic
+  DTOs — ORM entities never cross the service boundary. This keeps the door open
+  to extracting a FastAPI layer later without touching business logic.
+- **One unit of work per use case.** A service method opens a `UnitOfWork`
+  (one transaction), does its work, writes its audit entry in the same
+  transaction, and commits. Any exception rolls the whole thing back.
+- **Business logic lives in services, not repositories or UI.** Repositories are
+  thin, typed, and org-scoped; the UI is presentation only and imports nothing
+  below the facade.
+- **Every decision that deviates from the design doc is recorded** as an ADR in
+  [docs/adr/](docs/adr/).
+
+---
+
+## Security & multi-tenancy
+
+Tenant isolation is defense-in-depth, four independent layers:
+
+1. **Auth context.** `org_id` comes only from the verified JWT/session, never
+   from client input. No service method accepts an org id from the UI.
+2. **Org-scoped repositories.** Every tenant-owned query goes through a base
+   repository that requires `org_id` and filters on it; there is no code path to
+   run an unscoped query. Pre-authentication lookups (login, session
+   verification, invitation acceptance) are the only exceptions and are
+   explicitly named `*_global`.
+3. **PostgreSQL row-level security.** Business tables have `ENABLE` +
+   `FORCE ROW LEVEL SECURITY` with a policy keyed to a transaction-local GUC
+   (`app.current_org`) set by the unit of work. The predicate fails closed: with
+   the GUC unset, a query returns nothing. See the deployment note below.
+4. **Tests.** A dedicated isolation suite creates two organizations and attempts
+   cross-tenant reads/writes through every repository and service path; it is a
+   required check.
+
+Authentication and authorization:
+
+- Passwords hashed with **bcrypt** (cost ≥ 12). Login is rate-limited: 5 failed
+  attempts locks the account for 15 minutes.
+- Sessions are a **JWT paired with a server-side session row**, so logout,
+  password change, and deactivation genuinely revoke access (stateless JWTs
+  can't). Idle timeout and absolute lifetime are enforced against the session
+  row.
+- **Role-based access control** with five roles (admin, executive, analyst,
+  campaign manager, read-only). Permissions are checked in the service layer via
+  a central guard, deny-by-default. UI role-gating is convenience only.
+- **Audit log** is append-only (the migration revokes `UPDATE`/`DELETE`); every
+  auth event and mutation is recorded, and denied actions are logged even though
+  their transaction rolls back.
+
+> **Deployment note (row-level security).** PostgreSQL superusers bypass RLS
+> even under `FORCE`. The default user in the dev Docker stack is a superuser,
+> which is fine locally (layers 1, 2, and 4 still hold and are tested). **In
+> production, connect as a dedicated non-superuser, non-`BYPASSRLS` role** so
+> layer 3 is active. This is documented in
+> [ADR-0004](docs/adr/0004-m3-import-and-rls-decisions.md), and the RLS test
+> suite proves the policies by switching into a non-privileged role.
+
+---
+
+## Tech stack
+
+| Area | Choice |
 |---|---|
-| M1 — Platform Skeleton & Quality Rails | ✅ complete |
-| M2 — Identity, Tenancy & RBAC | ✅ complete |
-| M3 — Customer Domain & Import Pipeline | ✅ complete |
-| M4 — Data Profiling & Feature Registry | ⏳ next |
-| M5–M15 | planned (see ARCHITECTURE.md §28) |
+| Language | Python 3.12 |
+| Web / UI | Streamlit 1.41 |
+| Database | PostgreSQL 16 |
+| ORM / migrations | SQLAlchemy 2.0 (typed), Alembic 1.14 |
+| DB driver | psycopg 3 |
+| Validation / settings | Pydantic 2, pydantic-settings |
+| Auth | PyJWT (HS256), bcrypt, email-validator |
+| Data / import | pandas 2, numpy 2, openpyxl |
+| Logging | structlog (JSON in prod, console in dev) |
+| Tests | pytest, pytest-cov |
+| Lint / format / types | Ruff 0.8, Black 24.10 (line length 100), MyPy 1.13 (`strict`) |
+| Packaging / deploy | Docker, Docker Compose |
 
-> **Deployment note:** the application must connect to PostgreSQL as a
-> non-superuser, non-`BYPASSRLS` role so row-level security is enforced
-> (ADR-0004). The dev compose stack's default superuser is fine for local
-> development, where isolation is still enforced by the org-scoped repository
-> layer and covered by tests.
+Direct dependencies are pinned in [pyproject.toml](pyproject.toml).
 
-## Quickstart (Docker)
+---
 
-Requires Docker with the Compose plugin.
+## Getting started
+
+### Option A — Docker (recommended)
+
+Requires Docker with the Compose plugin. From a clean checkout:
 
 ```bash
 docker compose up --build
 ```
 
-Then open <http://localhost:8501>. The app waits for PostgreSQL, applies Alembic migrations, and serves the landing shell showing live system health (database + migration readiness).
+This starts two services: `db` (PostgreSQL 16) and `app`. The app container
+waits for the database to become healthy, runs `alembic upgrade head`, then
+launches Streamlit. Open <http://localhost:8501>.
 
-## Local development
+- App: <http://localhost:8501>
+- PostgreSQL: `localhost:5432` (user/password/db all `retainx`)
 
-Requires Python 3.12+.
+The compose stack sets a dev-only `JWT_SECRET`; override it (via `.env` or the
+shell) for anything beyond local experimentation.
+
+### Option B — local Python
+
+Requires Python 3.12+ and a reachable PostgreSQL 16.
 
 ```bash
 python -m venv .venv
-# Windows: .venv\Scripts\activate      Linux/macOS: source .venv/bin/activate
+# Windows:        .venv\Scripts\activate
+# Linux / macOS:  source .venv/bin/activate
 pip install -e ".[dev]"
-```
 
-Run the quality gates (all must pass before any commit — CI enforces them):
-
-```bash
-black --check src tests ui
-ruff check src tests ui
-mypy
-pytest
-```
-
-Integration tests need PostgreSQL and are gated on `TEST_DATABASE_URL`; without it they are skipped with an explanatory reason. With the compose stack running:
-
-```bash
-# PowerShell
-$env:TEST_DATABASE_URL = "postgresql+psycopg://retainx:retainx@localhost:5432/retainx"
-pytest -m integration
-```
-
-Coverage (CI enforces the NFR-14 floor):
-
-```bash
-pytest --cov --cov-report=term-missing
-```
-
-To run the Streamlit shell directly against a local database, copy `.env.example` to `.env`, adjust values, then:
-
-```bash
+cp .env.example .env      # then edit DATABASE_URL and JWT_SECRET
 alembic upgrade head
 streamlit run ui/Home.py
 ```
 
-## Repository layout
-
-```
-docs/            Architecture document, ADRs
-src/retainx/     Application source (clean architecture; see ARCHITECTURE.md §12)
-  config/        Validated environment settings
-  core/          Cross-cutting primitives (exceptions, pagination, state machine, clock)
-  domain/        Entities, enums, interfaces
-  infrastructure/ DB engine, session/UoW, Alembic migrations
-  app/           Composition root (DI container, application facade)
-  observability/ Structured logging, health checks
-ui/              Streamlit presentation layer (imports the facade only)
-tests/           unit/ (no infra), integration/ (real PostgreSQL)
-docker/          Dockerfile + entrypoint
-.github/         CI pipeline: format -> lint -> types -> tests -> image build
-```
+---
 
 ## Configuration
 
-All configuration is environment-driven and validated at boot; the process refuses to start on invalid config. See [.env.example](.env.example) for every variable.
+All configuration comes from the environment (12-factor) and is validated at
+startup — the process refuses to boot on missing or invalid values, with a
+single clear error. See [.env.example](.env.example) for a copyable template.
 
-## Conventions
+| Variable | Required | Default | Notes |
+|---|---|---|---|
+| `DATABASE_URL` | yes | — | Must start with `postgresql+psycopg://` (or `postgresql://`) |
+| `JWT_SECRET` | yes | — | Minimum 32 characters |
+| `ENVIRONMENT` | no | `dev` | `dev` \| `test` \| `prod` — controls log rendering |
+| `LOG_LEVEL` | no | `INFO` | `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` \| `CRITICAL` |
+| `SESSION_IDLE_MINUTES` | no | `60` | Sliding idle timeout (5–1440) |
+| `SESSION_ABSOLUTE_HOURS` | no | `12` | Hard session lifetime (1–168) |
+| `UPLOAD_MAX_MB` | no | `50` | Import upload size cap (1–500) |
+| `BCRYPT_ROUNDS` | no | `12` | Password hashing work factor (12–16) |
+| `DATA_DIR` | no | `var` | Root of the org-partitioned on-disk file store |
+| `ALEMBIC_INI` | no | `alembic.ini` | Used by the readiness check |
 
-- Conventional Commits; short-lived branches off `main`; green CI required to merge.
-- Every significant design decision gets an ADR in [docs/adr/](docs/adr/).
-- Definition of Done and coding standards: ARCHITECTURE.md §21–22.
+Generate a secret with: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+
+---
+
+## Database & migrations
+
+Schema changes are managed exclusively by Alembic. Migrations are hand-written
+(not autogenerated) and reviewed; an integration test compares the migrated
+schema against the ORM metadata to catch drift.
+
+```bash
+alembic upgrade head          # apply all migrations
+alembic downgrade -1          # roll back one
+alembic history               # list revisions
+```
+
+Current revisions:
+
+| Revision | Adds |
+|---|---|
+| `0001` | Baseline (establishes the version table) |
+| `0002` | `organizations`, `users`, `sessions`, `invitations`, `audit_logs` |
+| `0003` | `customers`, 5 event tables, `import_jobs`, `data_profiles`, and RLS policies on all business tables |
+
+The app container runs `alembic upgrade head` on startup, so a fresh
+`docker compose up` needs no manual migration step.
+
+---
+
+## Testing
+
+358 tests, split by what they need:
+
+- **Unit** (`tests/unit/`) — services with in-memory fakes and pure logic
+  (validation, coercion, profiling, state machines, tokens, passwords). No
+  database; runs anywhere in seconds.
+- **Integration** (`tests/integration/`) — repositories, the end-to-end import
+  flow, and migrations against a **real PostgreSQL**.
+- **Security** (`tests/security/`) — the full RBAC permission matrix (every role
+  × every guarded method), tenant isolation across two orgs, and DB-level RLS
+  enforcement.
+
+Integration and security tests that need a database are gated on
+`TEST_DATABASE_URL`; without it they skip with a clear reason (so the unit suite
+runs cleanly on a machine with no database).
+
+```bash
+# Unit + everything that needs no DB
+pytest
+
+# With coverage (CI enforces a 70% floor; currently ~89%)
+pytest --cov --cov-report=term-missing
+
+# Include the PostgreSQL-backed tests (compose stack running)
+# PowerShell:
+$env:TEST_DATABASE_URL = "postgresql+psycopg://retainx:retainx@localhost:5432/retainx"
+# bash:
+export TEST_DATABASE_URL="postgresql+psycopg://retainx:retainx@localhost:5432/retainx"
+pytest
+```
+
+> Note: the integration/security tests write to a test database. Point
+> `TEST_DATABASE_URL` at a database you're happy to have mutated (the compose
+> `retainx` database is fine locally; CI uses a throwaway `retainx_test`).
+
+---
+
+## Project layout
+
+```
+docs/
+  ARCHITECTURE.md            # 28-section design document (the source of truth)
+  adr/                       # architecture decision records (0001–0004)
+src/retainx/
+  config/                    # environment settings, validated at boot
+  core/                      # cross-cutting primitives with no other deps:
+                             #   exceptions, auth context, pagination,
+                             #   state machine, clock, authz guard, text utils
+  domain/
+    entities/                # SQLAlchemy models (organization, user, customer,
+                             #   events, imports, platform)
+    enums.py                 # domain enums (roles, statuses, import types)
+    read_models.py           # value objects on the repository contract
+    interfaces/              # repository & gateway protocols, unit-of-work
+  infrastructure/
+    db/                      # engine, session factory, unit of work, migrations
+    repositories/            # SQLAlchemy repository implementations
+    file_store.py            # org-partitioned local file store
+  features/                  # application layer, one package per capability:
+    auth/  organization/  audit/  customers/  imports/  profiling/
+  app/
+    container.py             # DI container (composition root)
+    facade.py                # the single entry point the UI may import
+  observability/             # structured logging, health/readiness checks
+ui/
+  Home.py                    # sign-in / registration / workspace shell
+  auth_gate.py               # session verification + role gating for pages
+  pages/                     # Team, Import, Import Jobs, Customers
+tests/
+  unit/  integration/  security/    # plus shared fakes, factories, harness
+docker/                      # Dockerfile + entrypoint
+.github/workflows/ci.yml     # format → lint → types → tests → image build
+```
+
+The import pipeline (in `features/imports/`) is the most involved piece so far:
+a file `reader` (CSV/XLSX → DataFrame), a `spec` of canonical fields per entity
+type, `mapping` from source columns to those fields, a row-level `validation`
+engine with type `coercion`, `records` builders, a job `lifecycle` state
+machine, and a `service` that ties them together and drives the
+`pending → validating → importing → completed/partially_completed/failed` flow.
+
+---
+
+## Development workflow
+
+- **Branches & commits.** Short-lived branches off `main`; Conventional Commits
+  (`feat:`, `fix:`, `refactor:`, …).
+- **Quality gates.** All four must pass before a commit lands; CI runs them on
+  pushes to `main` and on every pull request:
+
+  ```bash
+  black --check src tests ui
+  ruff check src tests ui
+  mypy                       # strict, on src/
+  pytest
+  ```
+
+- **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the gates,
+  the full test suite against a PostgreSQL service container, a coverage check,
+  and a Docker image build.
+- **Definition of done** for a change: code + tests + types + docs, a migration
+  if the schema changed, audit/log coverage for new mutations, and an ADR for
+  any significant or deviating decision. Coding standards are in
+  ARCHITECTURE.md §21–22.
+
+---
+
+## Roadmap
+
+The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
+full plan and per-milestone exit criteria):
+
+- **M4** Feature registry
+- **M5** Customer health engine
+- **M6** Segmentation (RFM, value tiers, behavioural clustering)
+- **M7** Churn prediction (XGBoost + calibrated probabilities + SHAP)
+- **M8** Root cause, CLV, revenue-at-risk
+- **M9** Recommendation engine + business rules
+- **M10** Campaigns + closed-loop learning
+- **M11** ROI simulator
+- **M12** Executive/analyst dashboards + customer 360
+- **M13** AI business copilot (grounded, no fabricated numbers)
+- **M14** Notifications, PDF reports, audit viewer
+- **M15** Hardening, performance, production readiness
+
+---
+
+## License
+
+Proprietary. All rights reserved.
