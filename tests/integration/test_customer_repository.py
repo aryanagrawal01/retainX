@@ -65,13 +65,15 @@ class TestUpsert:
         assert result.inserted == 1
         assert result.updated == 0
 
+        # Assert while the session is alive (services likewise map entities to
+        # DTOs inside the unit of work); a detached entity would expire on exit.
         with app_container.unit_of_work() as uow:
             uow.bind_org(org_id)
             customer = SqlCustomerRepository(uow.session).get_by_external_id(org_id, "C1")
-        assert customer is not None
-        assert customer.name == "Acme"
-        assert customer.region == "EMEA"
-        assert customer.status is CustomerStatus.ACTIVE
+            assert customer is not None
+            assert customer.name == "Acme"
+            assert customer.region == "EMEA"
+            assert customer.status is CustomerStatus.ACTIVE
 
     def test_reimport_updates_and_merges_attributes(
         self, app_container: Container, org_id: UUID
@@ -94,10 +96,10 @@ class TestUpsert:
         with app_container.unit_of_work() as uow:
             uow.bind_org(org_id)
             customer = SqlCustomerRepository(uow.session).get_by_external_id(org_id, "C1")
-        assert customer is not None
-        assert customer.name == "Acme Renamed"
-        assert customer.mrr == Decimal("250")
-        assert customer.attributes == {"tier": "gold", "seg": "ent"}  # merged
+            assert customer is not None
+            assert customer.name == "Acme Renamed"
+            assert customer.mrr == Decimal("250")
+            assert customer.attributes == {"tier": "gold", "seg": "ent"}  # merged
 
 
 class TestSearchAndCount:
@@ -132,10 +134,10 @@ class TestSearchAndCount:
                 org_id, CustomerFilter(status=CustomerStatus.ACTIVE), PageRequest()
             )
             by_region = repo.search(org_id, CustomerFilter(region="EMEA"), PageRequest())
-        assert by_name.total == 1
-        assert by_name.items[0].external_customer_id == "C2"
-        assert by_status.total == 2
-        assert by_region.total == 2
+            assert by_name.total == 1
+            assert by_name.items[0].external_customer_id == "C2"
+            assert by_status.total == 2
+            assert by_region.total == 2
 
     def test_pagination(self, app_container: Container, org_id: UUID) -> None:
         self._seed(app_container, org_id)
