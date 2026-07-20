@@ -19,6 +19,7 @@ from retainx.domain.interfaces.gateways import FileStore
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.service import AuthService
 from retainx.features.customers.service import CustomerService
+from retainx.features.feature_engineering.service import FeatureEngineeringService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
 from retainx.infrastructure.db.engine import create_db_engine
@@ -29,6 +30,8 @@ from retainx.infrastructure.repositories import (
     SqlCustomerRepository,
     SqlDataProfileRepository,
     SqlEventRepository,
+    SqlFeatureSnapshotRepository,
+    SqlFeatureSourceRepository,
     SqlImportJobRepository,
     SqlInvitationRepository,
     SqlOrganizationRepository,
@@ -132,6 +135,18 @@ class Container:
             uow_factory=self.unit_of_work,
             customers=SqlCustomerRepository,
             guard=self.guard,
+        )
+
+    @cached_property
+    def feature_service(self) -> FeatureEngineeringService:
+        return FeatureEngineeringService(
+            uow_factory=self.unit_of_work,
+            source=SqlFeatureSourceRepository,
+            snapshots=SqlFeatureSnapshotRepository,
+            customers=SqlCustomerRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
         )
 
     def shutdown(self) -> None:

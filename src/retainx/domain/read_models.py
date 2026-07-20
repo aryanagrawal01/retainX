@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from retainx.domain.enums import (
     CustomerStatus,
@@ -116,3 +117,69 @@ class InsertResult:
     # External customer ids in the file that matched no existing customer;
     # these rows are skipped (reported to the user, not silently dropped).
     unmatched_external_ids: tuple[str, ...] = ()
+
+
+# --- Feature-engineering source rows (M4) -----------------------------------
+# Lightweight, already as-of filtered rows the feature registry consumes. Kept
+# as plain value objects (not ORM entities) so feature computation is pure and
+# detached-instance-safe.
+
+
+@dataclass(frozen=True, slots=True)
+class OrderRow:
+    occurred_at: datetime
+    amount: Decimal
+    type: TransactionType
+
+
+@dataclass(frozen=True, slots=True)
+class UsageRow:
+    occurred_at: datetime
+    event_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class TicketRow:
+    opened_at: datetime
+    closed_at: datetime | None
+    is_complaint: bool
+    sentiment: Sentiment | None
+
+
+@dataclass(frozen=True, slots=True)
+class PaymentRow:
+    due_date: date
+    paid_date: date | None
+    status: PaymentStatus
+
+
+@dataclass(frozen=True, slots=True)
+class NpsRow:
+    responded_at: date
+    score: int
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureInputs:
+    """All source data for one customer, already filtered to strictly before
+    the as-of cutoff by the repository (the leakage guard)."""
+
+    customer_id: UUID
+    signup_date: date | None
+    contract_end_date: date | None
+    mrr: Decimal
+    plan: str | None
+    transactions: tuple[OrderRow, ...] = ()
+    usage: tuple[UsageRow, ...] = ()
+    tickets: tuple[TicketRow, ...] = ()
+    payments: tuple[PaymentRow, ...] = ()
+    nps: tuple[NpsRow, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureComputationResult:
+    """Outcome of a feature-engineering run."""
+
+    customers_processed: int
+    feature_set_version: str
+    computed_at: datetime

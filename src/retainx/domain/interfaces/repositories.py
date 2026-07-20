@@ -20,6 +20,7 @@ from retainx.domain.entities import (
     AuditLog,
     Customer,
     DataProfile,
+    FeatureSnapshot,
     ImportJob,
     Invitation,
     Organization,
@@ -29,6 +30,7 @@ from retainx.domain.entities import (
 from retainx.domain.read_models import (
     CustomerFilter,
     CustomerUpsert,
+    FeatureInputs,
     InsertResult,
     NpsResponseInsert,
     PaymentInsert,
@@ -135,4 +137,19 @@ class DataProfileRepository(Protocol):
     def latest_for_entity(self, org_id: UUID, entity_type: str) -> DataProfile | None:
         """Most recent completed profile for a given entity type, used as the
         drift baseline for the next import (FR-IMP-07)."""
+        ...
+
+
+class FeatureSourceRepository(Protocol):
+    def load_inputs(self, org_id: UUID, as_of: datetime) -> list[FeatureInputs]:
+        """All customers with their source events filtered to strictly before
+        ``as_of`` (the leakage guard), ready for feature computation."""
+        ...
+
+
+class FeatureSnapshotRepository(Protocol):
+    def add(self, snapshot: FeatureSnapshot) -> None: ...
+    def latest_for_customer(self, org_id: UUID, customer_id: UUID) -> FeatureSnapshot | None: ...
+    def latest_computed_at(self, org_id: UUID) -> datetime | None:
+        """Timestamp of the most recent feature run for this org, or None."""
         ...

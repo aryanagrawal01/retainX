@@ -89,6 +89,18 @@ def _customer_stats(h: Harness, ctx: object) -> object:
     return h.customer_service.stats(ctx)  # type: ignore[arg-type]
 
 
+def _feature_definitions(h: Harness, ctx: object) -> object:
+    return h.feature_service.list_definitions(ctx)  # type: ignore[arg-type]
+
+
+def _feature_compute(h: Harness, ctx: object) -> object:
+    return h.feature_service.compute_features(ctx)  # type: ignore[arg-type]
+
+
+def _feature_latest_run(h: Harness, ctx: object) -> object:
+    return h.feature_service.latest_run_at(ctx)  # type: ignore[arg-type]
+
+
 GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
     ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
@@ -102,6 +114,9 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("ImportService.list_jobs", Permission.DATA_IMPORT, _import_list),
     ("CustomerService.list_customers", Permission.CUSTOMER_VIEW, _customer_list),
     ("CustomerService.stats", Permission.CUSTOMER_VIEW, _customer_stats),
+    ("FeatureEngineeringService.list_definitions", Permission.FEATURE_VIEW, _feature_definitions),
+    ("FeatureEngineeringService.compute_features", Permission.FEATURE_COMPUTE, _feature_compute),
+    ("FeatureEngineeringService.latest_run_at", Permission.FEATURE_VIEW, _feature_latest_run),
 ]
 
 
@@ -112,6 +127,8 @@ def test_matrix_matches_architecture_document() -> None:
     assert PERMISSION_MATRIX[Permission.AUDIT_VIEW] == frozenset({Role.ADMIN})
     assert PERMISSION_MATRIX[Permission.CUSTOMER_VIEW] == frozenset(Role)
     assert PERMISSION_MATRIX[Permission.DATA_IMPORT] == frozenset({Role.ADMIN, Role.ANALYST})
+    assert PERMISSION_MATRIX[Permission.FEATURE_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.FEATURE_COMPUTE] == frozenset({Role.ADMIN, Role.ANALYST})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

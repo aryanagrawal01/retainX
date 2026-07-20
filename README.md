@@ -39,10 +39,11 @@ committed as a reviewable unit. Milestones 1–3 are complete and on `main`.
 | M1 — Platform skeleton & quality rails | Clean-architecture skeleton, config, structured logging, DB/session/unit-of-work, Alembic, health checks, DI container + facade, Docker, CI | ✅ complete |
 | M2 — Identity, tenancy & RBAC | Organizations, users, sessions, invitations; JWT + server-side sessions; bcrypt auth with lockout; 5-role permission matrix; append-only audit log | ✅ complete |
 | M3 — Customer domain & import pipeline | Customer + 5 event entities; CSV/XLSX import with column mapping, validation, upsert, and job lifecycle; data profiling; PostgreSQL row-level security | ✅ complete |
-| M4 — Data profiling & feature registry | Feature registry (profiling delivered early in M3) | ⏳ next |
-| M5–M15 | Health engine, segmentation, churn/CLV models, revenue-at-risk, recommendations, campaigns, ROI simulator, dashboards, copilot, reporting, hardening | planned |
+| M4 — Feature registry | `fs_v1` feature registry (27 as-of features), versioned feature snapshots, leakage guard (profiling delivered early in M3) | ✅ complete |
+| M5 — Customer health engine | (next) |
+| M6–M15 | Segmentation, churn/CLV models, revenue-at-risk, recommendations, campaigns, ROI simulator, dashboards, copilot, reporting, hardening | planned |
 
-Concretely, at the M3 checkpoint you can:
+Concretely, at the M4 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -50,10 +51,12 @@ Concretely, at the M3 checkpoint you can:
   schema, review row-level validation errors and a data-quality profile, then
   import — with correct partial/failed outcomes.
 - Browse, filter, and inspect imported customers.
+- Compute the `fs_v1` feature set (27 leakage-safe, versioned features) from the
+  raw events and inspect any customer's feature vector.
 
-The machine-learning surface (churn/CLV models, recommendations, dashboards,
-copilot) is **not built yet** — those are milestones 5–15. The platform,
-security model, and data pipeline underneath them are.
+The predictive surface (churn/CLV models, recommendations, dashboards, copilot)
+is **not built yet** — those are milestones 5–15. The platform, security model,
+data pipeline, and the feature layer that feeds the models are.
 
 ---
 
@@ -245,6 +248,7 @@ Current revisions:
 | `0001` | Baseline (establishes the version table) |
 | `0002` | `organizations`, `users`, `sessions`, `invitations`, `audit_logs` |
 | `0003` | `customers`, 5 event tables, `import_jobs`, `data_profiles`, and RLS policies on all business tables |
+| `0004` | `feature_snapshots` (+ RLS policy) |
 
 The app container runs `alembic upgrade head` on startup, so a fresh
 `docker compose up` needs no manual migration step.
@@ -312,6 +316,7 @@ src/retainx/
     file_store.py            # org-partitioned local file store
   features/                  # application layer, one package per capability:
     auth/  organization/  audit/  customers/  imports/  profiling/
+    feature_engineering/     #   the fs_v1 registry + snapshot service
   app/
     container.py             # DI container (composition root)
     facade.py                # the single entry point the UI may import

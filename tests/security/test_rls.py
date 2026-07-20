@@ -45,6 +45,7 @@ _RLS_TABLES = (
     "nps_responses",
     "import_jobs",
     "data_profiles",
+    "feature_snapshots",
 )
 
 

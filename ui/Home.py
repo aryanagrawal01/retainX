@@ -132,7 +132,7 @@ def render_workspace(facade: AppFacade, ctx: AuthContext) -> None:
 
     st.divider()
     st.caption(
-        "Milestone 3 of 15 — customer domain & import pipeline. "
+        "Milestone 4 of 15 — feature registry & data profiling. "
         "Health scoring arrives in Milestone 5."
     )
 

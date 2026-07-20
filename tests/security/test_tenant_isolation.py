@@ -169,6 +169,27 @@ class TestServiceScoping:
         with pytest.raises(NotFoundError):
             app_facade.get_data_profile(ctx_a, job_b.id)
 
+    def test_features_cannot_cross_orgs(
+        self,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        content = b"external_customer_id,name,mrr\nB1,Beta,500\n"
+        mapping = {"external_customer_id": "external_customer_id", "name": "name", "mrr": "mrr"}
+        job_b = app_facade.create_import_job(
+            ctx_b, ImportEntityType.CUSTOMERS, "b.csv", content, mapping
+        )
+        app_facade.validate_import_job(ctx_b, job_b.id)
+        app_facade.execute_import_job(ctx_b, job_b.id)
+        app_facade.compute_features(ctx_b)
+
+        customer_b = app_facade.list_customers(ctx_b, CustomerFilter(), PageRequest()).items[0]
+        # Org A has run no features and cannot read org B's customer's features.
+        assert app_facade.latest_feature_run_at(ctx_a) is None
+        with pytest.raises(NotFoundError):
+            app_facade.get_customer_features(ctx_a, customer_b.id)
+
 
 class TestTenantGucPlumbing:
     """RLS layer-3 plumbing: the GUC is transaction-local. DB-level policy

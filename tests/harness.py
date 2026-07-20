@@ -16,6 +16,7 @@ from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.auth.service import AuthService
 from retainx.features.customers.service import CustomerService
+from retainx.features.feature_engineering.service import FeatureEngineeringService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
 from tests.conftest import SettingsFactory
@@ -27,6 +28,10 @@ from tests.fakes import (
     InMemoryOrganizationRepository,
     InMemorySessionRepository,
     InMemoryUserRepository,
+)
+from tests.fakes_features import (
+    InMemoryFeatureSnapshotRepository,
+    InMemoryFeatureSourceRepository,
 )
 from tests.fakes_imports import (
     InMemoryCustomerRepository,
@@ -105,6 +110,19 @@ class Harness:
             uow_factory=self.uow_factory,
             customers=lambda _s: self.customers,
             guard=self.guard,
+        )
+
+        # M4 feature-engineering graph.
+        self.feature_source = InMemoryFeatureSourceRepository()
+        self.feature_snapshots = InMemoryFeatureSnapshotRepository()
+        self.feature_service = FeatureEngineeringService(
+            uow_factory=self.uow_factory,
+            source=lambda _s: self.feature_source,
+            snapshots=lambda _s: self.feature_snapshots,
+            customers=lambda _s: self.customers,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
         )
 
     # --- Conveniences --------------------------------------------------------

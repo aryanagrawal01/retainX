@@ -26,4 +26,6 @@ class AuditAction(StrEnum):
     IMPORT_PARTIALLY_COMPLETED = "import.partially_completed"
     IMPORT_FAILED = "import.failed"
 
+    FEATURES_COMPUTED = "features.computed"
+
     PERMISSION_DENIED = "permission.denied"

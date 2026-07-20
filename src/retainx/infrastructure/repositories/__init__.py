@@ -2,6 +2,10 @@
 
 from retainx.infrastructure.repositories.customer import SqlCustomerRepository
 from retainx.infrastructure.repositories.events import SqlEventRepository
+from retainx.infrastructure.repositories.features import (
+    SqlFeatureSnapshotRepository,
+    SqlFeatureSourceRepository,
+)
 from retainx.infrastructure.repositories.identity import (
     SqlAuditLogRepository,
     SqlInvitationRepository,
@@ -19,6 +23,8 @@ __all__ = [
     "SqlCustomerRepository",
     "SqlDataProfileRepository",
     "SqlEventRepository",
+    "SqlFeatureSnapshotRepository",
+    "SqlFeatureSourceRepository",
     "SqlImportJobRepository",
     "SqlInvitationRepository",
     "SqlOrganizationRepository",

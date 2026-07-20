@@ -26,6 +26,8 @@ class Permission(StrEnum):
     AUDIT_VIEW = "audit.view"
     CUSTOMER_VIEW = "customer.view"  # customer list, detail (all roles)
     DATA_IMPORT = "data.import"  # upload / validate / execute imports
+    FEATURE_VIEW = "feature.view"  # view computed features (all roles)
+    FEATURE_COMPUTE = "feature.compute"  # run feature engineering
 
 
 PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
@@ -36,6 +38,9 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     Permission.CUSTOMER_VIEW: _ALL_ROLES,
     # Section 17.3: "Import data" -> Admin, Analyst.
     Permission.DATA_IMPORT: frozenset({Role.ADMIN, Role.ANALYST}),
+    Permission.FEATURE_VIEW: _ALL_ROLES,
+    # Section 17.3: "Run scoring / health / segmentation" -> Admin, Analyst.
+    Permission.FEATURE_COMPUTE: frozenset({Role.ADMIN, Role.ANALYST}),
 }
 
 

@@ -7,6 +7,7 @@ never ORM entities, sessions, or repositories (ARCHITECTURE.md section 11.1).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 import retainx
@@ -28,6 +29,11 @@ from retainx.features.customers.schemas import (
     CustomerDTO,
     CustomerStatsDTO,
     CustomerSummaryDTO,
+)
+from retainx.features.feature_engineering.schemas import (
+    CustomerFeaturesDTO,
+    FeatureDefinitionDTO,
+    FeatureRunResultDTO,
 )
 from retainx.features.imports.schemas import (
     DataProfileDTO,
@@ -168,3 +174,17 @@ class AppFacade:
 
     def customer_stats(self, ctx: AuthContext) -> CustomerStatsDTO:
         return self._container.customer_service.stats(ctx)
+
+    # --- Feature engineering -------------------------------------------------
+
+    def list_feature_definitions(self, ctx: AuthContext) -> list[FeatureDefinitionDTO]:
+        return self._container.feature_service.list_definitions(ctx)
+
+    def compute_features(self, ctx: AuthContext) -> FeatureRunResultDTO:
+        return self._container.feature_service.compute_features(ctx)
+
+    def get_customer_features(self, ctx: AuthContext, customer_id: UUID) -> CustomerFeaturesDTO:
+        return self._container.feature_service.get_customer_features(ctx, customer_id)
+
+    def latest_feature_run_at(self, ctx: AuthContext) -> datetime | None:
+        return self._container.feature_service.latest_run_at(ctx)
