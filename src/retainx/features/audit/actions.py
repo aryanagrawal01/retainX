@@ -27,5 +27,7 @@ class AuditAction(StrEnum):
     IMPORT_FAILED = "import.failed"
 
     FEATURES_COMPUTED = "features.computed"
+    HEALTH_COMPUTED = "health.computed"
+    SETTINGS_UPDATED = "settings.updated"
 
     PERMISSION_DENIED = "permission.denied"

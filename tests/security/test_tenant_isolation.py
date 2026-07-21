@@ -19,6 +19,7 @@ from retainx.domain.enums import ImportEntityType, Role
 from retainx.domain.read_models import CustomerFilter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.organization.schemas import InviteUserRequest
+from retainx.features.settings.schemas import UpdateHealthSettingsRequest
 from retainx.infrastructure.repositories import (
     SqlAuditLogRepository,
     SqlInvitationRepository,
@@ -189,6 +190,33 @@ class TestServiceScoping:
         assert app_facade.latest_feature_run_at(ctx_a) is None
         with pytest.raises(NotFoundError):
             app_facade.get_customer_features(ctx_a, customer_b.id)
+
+    def test_health_and_settings_cannot_cross_orgs(
+        self,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        content = b"external_customer_id,name,mrr\nB1,Beta,500\n"
+        mapping = {"external_customer_id": "external_customer_id", "name": "name", "mrr": "mrr"}
+        job_b = app_facade.create_import_job(
+            ctx_b, ImportEntityType.CUSTOMERS, "b.csv", content, mapping
+        )
+        app_facade.validate_import_job(ctx_b, job_b.id)
+        app_facade.execute_import_job(ctx_b, job_b.id)
+        app_facade.compute_features(ctx_b)
+        app_facade.run_health_scoring(ctx_b)
+        app_facade.update_health_settings(
+            ctx_b, UpdateHealthSettingsRequest(observation_window_days=45)
+        )
+
+        customer_b = app_facade.list_customers(ctx_b, CustomerFilter(), PageRequest()).items[0]
+        # Org A sees no health and cannot read org B's customer's health.
+        assert app_facade.get_health_distribution(ctx_a).total == 0
+        with pytest.raises(NotFoundError):
+            app_facade.get_customer_health(ctx_a, customer_b.id)
+        # Org A's settings are its own defaults, not org B's change.
+        assert app_facade.get_org_settings(ctx_a).observation_window_days != 45
 
 
 class TestTenantGucPlumbing:

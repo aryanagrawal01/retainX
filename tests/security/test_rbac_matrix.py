@@ -101,6 +101,26 @@ def _feature_latest_run(h: Harness, ctx: object) -> object:
     return h.feature_service.latest_run_at(ctx)  # type: ignore[arg-type]
 
 
+def _health_run(h: Harness, ctx: object) -> object:
+    return h.health_service.run_scoring(ctx)  # type: ignore[arg-type]
+
+
+def _health_distribution(h: Harness, ctx: object) -> object:
+    return h.health_service.get_distribution(ctx)  # type: ignore[arg-type]
+
+
+def _settings_get(h: Harness, ctx: object) -> object:
+    return h.settings_service.get_settings(ctx)  # type: ignore[arg-type]
+
+
+def _settings_update(h: Harness, ctx: object) -> object:
+    from retainx.features.settings.schemas import UpdateHealthSettingsRequest
+
+    return h.settings_service.update_health_settings(  # type: ignore[arg-type]
+        ctx, UpdateHealthSettingsRequest(health_weights={"rfm": 1.0})
+    )
+
+
 GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
     ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
@@ -117,6 +137,10 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("FeatureEngineeringService.list_definitions", Permission.FEATURE_VIEW, _feature_definitions),
     ("FeatureEngineeringService.compute_features", Permission.FEATURE_COMPUTE, _feature_compute),
     ("FeatureEngineeringService.latest_run_at", Permission.FEATURE_VIEW, _feature_latest_run),
+    ("HealthService.run_scoring", Permission.HEALTH_COMPUTE, _health_run),
+    ("HealthService.get_distribution", Permission.HEALTH_VIEW, _health_distribution),
+    ("SettingsService.get_settings", Permission.SETTINGS_VIEW, _settings_get),
+    ("SettingsService.update_health_settings", Permission.SETTINGS_MANAGE, _settings_update),
 ]
 
 
@@ -129,6 +153,10 @@ def test_matrix_matches_architecture_document() -> None:
     assert PERMISSION_MATRIX[Permission.DATA_IMPORT] == frozenset({Role.ADMIN, Role.ANALYST})
     assert PERMISSION_MATRIX[Permission.FEATURE_VIEW] == frozenset(Role)
     assert PERMISSION_MATRIX[Permission.FEATURE_COMPUTE] == frozenset({Role.ADMIN, Role.ANALYST})
+    assert PERMISSION_MATRIX[Permission.HEALTH_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.HEALTH_COMPUTE] == frozenset({Role.ADMIN, Role.ANALYST})
+    assert PERMISSION_MATRIX[Permission.SETTINGS_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.SETTINGS_MANAGE] == frozenset({Role.ADMIN})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

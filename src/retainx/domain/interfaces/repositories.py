@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from retainx.core.pagination import Page, PageRequest
@@ -21,9 +21,11 @@ from retainx.domain.entities import (
     Customer,
     DataProfile,
     FeatureSnapshot,
+    HealthScore,
     ImportJob,
     Invitation,
     Organization,
+    OrgSettings,
     User,
     UserSession,
 )
@@ -153,3 +155,29 @@ class FeatureSnapshotRepository(Protocol):
     def latest_computed_at(self, org_id: UUID) -> datetime | None:
         """Timestamp of the most recent feature run for this org, or None."""
         ...
+
+    def latest_per_customer(self, org_id: UUID) -> list[tuple[UUID, dict[str, Any]]]:
+        """The latest feature vector for every customer that has one, as
+        ``(customer_id, features)`` — the input to a health run."""
+        ...
+
+
+class HealthScoreRepository(Protocol):
+    def add(self, score: HealthScore) -> None: ...
+    def latest_for_customer(self, org_id: UUID, customer_id: UUID) -> HealthScore | None: ...
+    def history_for_customer(
+        self, org_id: UUID, customer_id: UUID, limit: int
+    ) -> list[HealthScore]:
+        """Most recent scores first, for the trend chart (FR-CH-04)."""
+        ...
+
+    def band_distribution(self, org_id: UUID) -> Mapping[str, int]:
+        """Count of customers by their latest health band (FR-DASH-01)."""
+        ...
+
+    def latest_computed_at(self, org_id: UUID) -> datetime | None: ...
+
+
+class OrgSettingsRepository(Protocol):
+    def add(self, settings: OrgSettings) -> None: ...
+    def get(self, org_id: UUID) -> OrgSettings | None: ...

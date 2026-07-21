@@ -28,6 +28,10 @@ class Permission(StrEnum):
     DATA_IMPORT = "data.import"  # upload / validate / execute imports
     FEATURE_VIEW = "feature.view"  # view computed features (all roles)
     FEATURE_COMPUTE = "feature.compute"  # run feature engineering
+    HEALTH_VIEW = "health.view"  # view health scores / distribution (all roles)
+    HEALTH_COMPUTE = "health.compute"  # run health scoring
+    SETTINGS_VIEW = "settings.view"  # view org settings (all roles)
+    SETTINGS_MANAGE = "settings.manage"  # edit org settings
 
 
 PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
@@ -41,6 +45,11 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     Permission.FEATURE_VIEW: _ALL_ROLES,
     # Section 17.3: "Run scoring / health / segmentation" -> Admin, Analyst.
     Permission.FEATURE_COMPUTE: frozenset({Role.ADMIN, Role.ANALYST}),
+    Permission.HEALTH_VIEW: _ALL_ROLES,
+    Permission.HEALTH_COMPUTE: frozenset({Role.ADMIN, Role.ANALYST}),
+    Permission.SETTINGS_VIEW: _ALL_ROLES,
+    # Section 17.3: "Manage org, users, settings, rules" -> Admin.
+    Permission.SETTINGS_MANAGE: frozenset({Role.ADMIN}),
 }
 
 

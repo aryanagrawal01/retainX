@@ -6,11 +6,21 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, DateTime, Identity, Index, String, Uuid
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    Identity,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from retainx.domain.entities.base import Base, OrgScopedMixin
+from retainx.domain.entities.base import Base, OrgScopedMixin, TimestampMixin
 
 # JSONB on PostgreSQL; plain JSON elsewhere keeps the entity importable in
 # non-PG tooling. Only PostgreSQL is supported in deployment.
@@ -35,3 +45,25 @@ class AuditLog(OrgScopedMixin, Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     __table_args__ = (Index("ix_audit_logs_org_occurred", "org_id", "occurred_at"),)
+
+
+class OrgSettings(OrgScopedMixin, TimestampMixin, Base):
+    """Per-organization tunable analytics configuration (FR-SET-01).
+
+    One row per org. M5 uses the health fields; later milestones add columns
+    for their own tunables (risk bands in M7, discount caps in M9, ADR-0006).
+    """
+
+    __tablename__ = "org_settings"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # health_weights: {pillar -> weight}; health_thresholds: {band -> lower bound}.
+    health_weights: Mapped[dict[str, Any]] = mapped_column(
+        JSON_VARIANT, nullable=False, default=dict
+    )
+    health_thresholds: Mapped[dict[str, Any]] = mapped_column(
+        JSON_VARIANT, nullable=False, default=dict
+    )
+    observation_window_days: Mapped[int] = mapped_column(Integer, nullable=False, default=90)
+
+    __table_args__ = (UniqueConstraint("org_id", name="uq_org_settings_org"),)

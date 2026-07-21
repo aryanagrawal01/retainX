@@ -35,6 +35,12 @@ from retainx.features.feature_engineering.schemas import (
     FeatureDefinitionDTO,
     FeatureRunResultDTO,
 )
+from retainx.features.health.schemas import (
+    HealthDistributionDTO,
+    HealthPointDTO,
+    HealthRunResultDTO,
+    HealthScoreDTO,
+)
 from retainx.features.imports.schemas import (
     DataProfileDTO,
     ImportJobDTO,
@@ -47,6 +53,7 @@ from retainx.features.organization.schemas import (
     OrganizationDTO,
     UpdateOrgRequest,
 )
+from retainx.features.settings.schemas import OrgSettingsDTO, UpdateHealthSettingsRequest
 from retainx.observability.health import ReadinessReport, readiness
 
 
@@ -188,3 +195,27 @@ class AppFacade:
 
     def latest_feature_run_at(self, ctx: AuthContext) -> datetime | None:
         return self._container.feature_service.latest_run_at(ctx)
+
+    # --- Health --------------------------------------------------------------
+
+    def run_health_scoring(self, ctx: AuthContext) -> HealthRunResultDTO:
+        return self._container.health_service.run_scoring(ctx)
+
+    def get_health_distribution(self, ctx: AuthContext) -> HealthDistributionDTO:
+        return self._container.health_service.get_distribution(ctx)
+
+    def get_customer_health(self, ctx: AuthContext, customer_id: UUID) -> HealthScoreDTO:
+        return self._container.health_service.get_customer_health(ctx, customer_id)
+
+    def get_health_history(self, ctx: AuthContext, customer_id: UUID) -> list[HealthPointDTO]:
+        return self._container.health_service.get_history(ctx, customer_id)
+
+    # --- Settings ------------------------------------------------------------
+
+    def get_org_settings(self, ctx: AuthContext) -> OrgSettingsDTO:
+        return self._container.settings_service.get_settings(ctx)
+
+    def update_health_settings(
+        self, ctx: AuthContext, req: UpdateHealthSettingsRequest
+    ) -> OrgSettingsDTO:
+        return self._container.settings_service.update_health_settings(ctx, req)

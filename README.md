@@ -11,7 +11,7 @@ The architecture is fixed up front in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 committed as a reviewable unit. Milestones 1–3 are complete and on `main`.
 
 - **Tech:** Python 3.12, PostgreSQL 16, SQLAlchemy 2.0, Streamlit, pandas, Docker
-- **Tests:** 358 (unit + PostgreSQL integration + security), ~89% line coverage
+- **Tests:** 500+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
 - **Quality gates:** Black, Ruff, MyPy `--strict`, pytest — all enforced in CI
 
 ---
@@ -40,8 +40,9 @@ committed as a reviewable unit. Milestones 1–3 are complete and on `main`.
 | M2 — Identity, tenancy & RBAC | Organizations, users, sessions, invitations; JWT + server-side sessions; bcrypt auth with lockout; 5-role permission matrix; append-only audit log | ✅ complete |
 | M3 — Customer domain & import pipeline | Customer + 5 event entities; CSV/XLSX import with column mapping, validation, upsert, and job lifecycle; data profiling; PostgreSQL row-level security | ✅ complete |
 | M4 — Feature registry | `fs_v1` feature registry (27 as-of features), versioned feature snapshots, leakage guard (profiling delivered early in M3) | ✅ complete |
-| M5 — Customer health engine | (next) |
-| M6–M15 | Segmentation, churn/CLV models, revenue-at-risk, recommendations, campaigns, ROI simulator, dashboards, copilot, reporting, hardening | planned |
+| M5 — Customer health engine | Nine-pillar 0–100 composite health score from features, configurable weights/thresholds, bands, history, distribution | ✅ complete |
+| M6 — Segmentation | (next) |
+| M7–M15 | Churn/CLV models, revenue-at-risk, recommendations, campaigns, ROI simulator, dashboards, copilot, reporting, hardening | planned |
 
 Concretely, at the M4 checkpoint you can:
 
@@ -53,10 +54,13 @@ Concretely, at the M4 checkpoint you can:
 - Browse, filter, and inspect imported customers.
 - Compute the `fs_v1` feature set (27 leakage-safe, versioned features) from the
   raw events and inspect any customer's feature vector.
+- Compute a 0–100 customer health score (nine weighted pillars) with bands, a
+  per-customer breakdown and trend, and an org-wide distribution — with the
+  pillar weights and band thresholds tunable in Settings.
 
 The predictive surface (churn/CLV models, recommendations, dashboards, copilot)
-is **not built yet** — those are milestones 5–15. The platform, security model,
-data pipeline, and the feature layer that feeds the models are.
+is **not built yet** — those are milestones 6–15. The platform, security model,
+data pipeline, feature layer, and health engine that feed the models are.
 
 ---
 
@@ -249,6 +253,7 @@ Current revisions:
 | `0002` | `organizations`, `users`, `sessions`, `invitations`, `audit_logs` |
 | `0003` | `customers`, 5 event tables, `import_jobs`, `data_profiles`, and RLS policies on all business tables |
 | `0004` | `feature_snapshots` (+ RLS policy) |
+| `0005` | `health_scores`, `org_settings` (+ RLS policies) |
 
 The app container runs `alembic upgrade head` on startup, so a fresh
 `docker compose up` needs no manual migration step.
@@ -257,16 +262,19 @@ The app container runs `alembic upgrade head` on startup, so a fresh
 
 ## Testing
 
-358 tests, split by what they need:
+The suite is split by what each test needs:
 
 - **Unit** (`tests/unit/`) — services with in-memory fakes and pure logic
-  (validation, coercion, profiling, state machines, tokens, passwords). No
-  database; runs anywhere in seconds.
-- **Integration** (`tests/integration/`) — repositories, the end-to-end import
-  flow, and migrations against a **real PostgreSQL**.
+  (validation, coercion, profiling, feature registry, health pillars/engine,
+  state machines, tokens, passwords). No database; runs anywhere in seconds.
+- **Integration** (`tests/integration/`) — repositories and end-to-end flows
+  (import, features, health) against a **real PostgreSQL**.
 - **Security** (`tests/security/`) — the full RBAC permission matrix (every role
   × every guarded method), tenant isolation across two orgs, and DB-level RLS
   enforcement.
+- **Performance** (`tests/performance/`) — `slow`-marked tests that seed large
+  volumes to check NFR targets (e.g. the health distribution query at 20k
+  customers).
 
 Integration and security tests that need a database are gated on
 `TEST_DATABASE_URL`; without it they skip with a clear reason (so the unit suite
@@ -317,6 +325,7 @@ src/retainx/
   features/                  # application layer, one package per capability:
     auth/  organization/  audit/  customers/  imports/  profiling/
     feature_engineering/     #   the fs_v1 registry + snapshot service
+    health/  settings/       #   health scoring engine + tunable org settings
   app/
     container.py             # DI container (composition root)
     facade.py                # the single entry point the UI may import

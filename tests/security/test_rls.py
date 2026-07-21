@@ -46,6 +46,8 @@ _RLS_TABLES = (
     "import_jobs",
     "data_profiles",
     "feature_snapshots",
+    "health_scores",
+    "org_settings",
 )
 
 

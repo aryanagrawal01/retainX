@@ -20,8 +20,10 @@ from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.service import AuthService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
+from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
+from retainx.features.settings.service import SettingsService
 from retainx.infrastructure.db.engine import create_db_engine
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork, create_session_factory
 from retainx.infrastructure.file_store import LocalFileStore
@@ -32,9 +34,11 @@ from retainx.infrastructure.repositories import (
     SqlEventRepository,
     SqlFeatureSnapshotRepository,
     SqlFeatureSourceRepository,
+    SqlHealthScoreRepository,
     SqlImportJobRepository,
     SqlInvitationRepository,
     SqlOrganizationRepository,
+    SqlOrgSettingsRepository,
     SqlSessionRepository,
     SqlUserRepository,
 )
@@ -143,6 +147,28 @@ class Container:
             uow_factory=self.unit_of_work,
             source=SqlFeatureSourceRepository,
             snapshots=SqlFeatureSnapshotRepository,
+            customers=SqlCustomerRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def settings_service(self) -> SettingsService:
+        return SettingsService(
+            uow_factory=self.unit_of_work,
+            settings=SqlOrgSettingsRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+        )
+
+    @cached_property
+    def health_service(self) -> HealthService:
+        return HealthService(
+            uow_factory=self.unit_of_work,
+            snapshots=SqlFeatureSnapshotRepository,
+            scores=SqlHealthScoreRepository,
+            settings=SqlOrgSettingsRepository,
             customers=SqlCustomerRepository,
             audit=self.audit_writer,
             guard=self.guard,

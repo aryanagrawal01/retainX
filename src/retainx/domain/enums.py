@@ -89,3 +89,30 @@ class ImportJobStatus(StrEnum):
     COMPLETED = "completed"
     PARTIALLY_COMPLETED = "partially_completed"
     FAILED = "failed"
+
+
+class HealthBand(StrEnum):
+    """Customer health bands (FR-CH-03). Order matters: descending health."""
+
+    HEALTHY = "healthy"
+    WARNING = "warning"
+    HIGH_RISK = "high_risk"
+    CRITICAL = "critical"
+
+
+class HealthPillar(StrEnum):
+    """The nine pillars a composite health score is built from (FR-CH-01).
+
+    Values are persisted as ``pillar_breakdown`` JSON keys and as
+    ``org_settings.health_weights`` keys; never rename casually.
+    """
+
+    RFM = "rfm"
+    PURCHASE_BEHAVIOR = "purchase_behavior"
+    PRODUCT_USAGE = "product_usage"
+    SUPPORT_INTERACTIONS = "support_interactions"
+    REFUNDS = "refunds"
+    PAYMENT_HISTORY = "payment_history"
+    ENGAGEMENT = "engagement"
+    NPS = "nps"
+    TENURE = "tenure"

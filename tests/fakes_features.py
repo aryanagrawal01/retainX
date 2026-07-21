@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from retainx.domain.entities import FeatureSnapshot
@@ -36,3 +37,13 @@ class InMemoryFeatureSnapshotRepository:
     def latest_computed_at(self, org_id: UUID) -> datetime | None:
         moments = [s.computed_at for s in self.rows if s.org_id == org_id]
         return max(moments) if moments else None
+
+    def latest_per_customer(self, org_id: UUID) -> list[tuple[UUID, dict[str, Any]]]:
+        latest: dict[UUID, FeatureSnapshot] = {}
+        for snapshot in self.rows:
+            if snapshot.org_id != org_id:
+                continue
+            current = latest.get(snapshot.customer_id)
+            if current is None or snapshot.computed_at >= current.computed_at:
+                latest[snapshot.customer_id] = snapshot
+        return [(cid, dict(s.features)) for cid, s in latest.items()]

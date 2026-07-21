@@ -17,8 +17,10 @@ from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.auth.service import AuthService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
+from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
+from retainx.features.settings.service import SettingsService
 from tests.conftest import SettingsFactory
 from tests.factories import FIXED_NOW, KNOWN_PASSWORD, make_org, make_user, unique_email
 from tests.fakes import (
@@ -32,6 +34,10 @@ from tests.fakes import (
 from tests.fakes_features import (
     InMemoryFeatureSnapshotRepository,
     InMemoryFeatureSourceRepository,
+)
+from tests.fakes_health import (
+    InMemoryHealthScoreRepository,
+    InMemoryOrgSettingsRepository,
 )
 from tests.fakes_imports import (
     InMemoryCustomerRepository,
@@ -119,6 +125,26 @@ class Harness:
             uow_factory=self.uow_factory,
             source=lambda _s: self.feature_source,
             snapshots=lambda _s: self.feature_snapshots,
+            customers=lambda _s: self.customers,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+        # M5 health + settings graph.
+        self.health_scores = InMemoryHealthScoreRepository()
+        self.org_settings = InMemoryOrgSettingsRepository()
+        self.settings_service = SettingsService(
+            uow_factory=self.uow_factory,
+            settings=lambda _s: self.org_settings,
+            audit=self.audit,
+            guard=self.guard,
+        )
+        self.health_service = HealthService(
+            uow_factory=self.uow_factory,
+            snapshots=lambda _s: self.feature_snapshots,
+            scores=lambda _s: self.health_scores,
+            settings=lambda _s: self.org_settings,
             customers=lambda _s: self.customers,
             audit=self.audit,
             guard=self.guard,

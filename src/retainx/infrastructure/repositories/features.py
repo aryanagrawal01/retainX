@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -135,3 +136,13 @@ class SqlFeatureSnapshotRepository(OrgScopedRepository[FeatureSnapshot]):
             .order_by(FeatureSnapshot.computed_at.desc())
             .limit(1)
         ).scalar_one_or_none()
+
+    def latest_per_customer(self, org_id: UUID) -> list[tuple[UUID, dict[str, Any]]]:
+        # DISTINCT ON keeps the most recent snapshot per customer in one pass.
+        stmt = (
+            select(FeatureSnapshot.customer_id, FeatureSnapshot.features)
+            .where(FeatureSnapshot.org_id == org_id)
+            .distinct(FeatureSnapshot.customer_id)
+            .order_by(FeatureSnapshot.customer_id, FeatureSnapshot.computed_at.desc())
+        )
+        return [(customer_id, features) for customer_id, features in self._session.execute(stmt)]
