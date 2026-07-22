@@ -14,7 +14,7 @@ import retainx
 from retainx.app.container import Container
 from retainx.core.auth_context import AuthContext
 from retainx.core.pagination import Page, PageRequest
-from retainx.domain.enums import Environment, ImportEntityType, Role, SegmentScheme
+from retainx.domain.enums import Environment, ImportEntityType, ModelType, Role, SegmentScheme
 from retainx.domain.read_models import CustomerFilter
 from retainx.features.audit.schemas import AuditLogDTO
 from retainx.features.auth.schemas import (
@@ -25,6 +25,7 @@ from retainx.features.auth.schemas import (
     RegisterOrgRequest,
     UserDTO,
 )
+from retainx.features.churn.schemas import ModelDTO, TrainRequest
 from retainx.features.customers.schemas import (
     CustomerDTO,
     CustomerStatsDTO,
@@ -235,6 +236,22 @@ class AppFacade:
 
     def get_customer_segments(self, ctx: AuthContext, customer_id: UUID) -> CustomerSegmentsDTO:
         return self._container.segmentation_service.get_customer_segments(ctx, customer_id)
+
+    # --- Churn models (training) ---------------------------------------------
+
+    def train_churn_model(self, ctx: AuthContext, req: TrainRequest) -> ModelDTO:
+        return self._container.churn_service.train_model(ctx, req)
+
+    def promote_model(self, ctx: AuthContext, model_id: UUID) -> ModelDTO:
+        return self._container.churn_service.promote_model(ctx, model_id)
+
+    def list_models(
+        self, ctx: AuthContext, model_type: ModelType = ModelType.CHURN
+    ) -> list[ModelDTO]:
+        return self._container.churn_service.list_models(ctx, model_type)
+
+    def get_model(self, ctx: AuthContext, model_id: UUID) -> ModelDTO:
+        return self._container.churn_service.get_model(ctx, model_id)
 
     # --- Settings ------------------------------------------------------------
 

@@ -32,17 +32,31 @@ def alembic_config(alembic_ini_path: Path, test_db_url: str) -> AlembicConfig:
 
 
 def test_upgrade_downgrade_cycle(
-    alembic_config: AlembicConfig, db_engine: Engine, alembic_ini_path: Path
+    alembic_config: AlembicConfig,
+    db_engine: Engine,
+    alembic_ini_path: Path,
+    app_container: Container,
 ) -> None:
-    command.upgrade(alembic_config, "head")
-    assert readiness(db_engine, alembic_ini_path).ok
+    try:
+        command.upgrade(alembic_config, "head")
+        assert readiness(db_engine, alembic_ini_path).ok
 
-    command.downgrade(alembic_config, "base")
-    report = readiness(db_engine, alembic_ini_path)
-    assert not report.ok  # schema behind head must never report ready
+        command.downgrade(alembic_config, "base")
+        report = readiness(db_engine, alembic_ini_path)
+        assert not report.ok  # schema behind head must never report ready
 
-    command.upgrade(alembic_config, "head")
-    assert readiness(db_engine, alembic_ini_path).ok
+        command.upgrade(alembic_config, "head")
+        assert readiness(db_engine, alembic_ini_path).ok
+    finally:
+        # This test drops and recreates every table on the *shared* session
+        # database, which invalidates the table OIDs cached in the pooled
+        # connections other tests reuse. Restore head and dispose the pools so
+        # later tests get fresh connections that see the recreated schema
+        # (otherwise stale prepared statements raise "relation ... does not
+        # exist" or lose table grants).
+        command.upgrade(alembic_config, "head")
+        app_container.engine.dispose()
+        db_engine.dispose()
 
 
 def _flatten(diffs: list[Any]) -> Iterator[Any]:
@@ -56,6 +70,11 @@ def _flatten(diffs: list[Any]) -> Iterator[Any]:
 def _is_meaningful(diff: Any) -> bool:
     if "m1_roundtrip" in str(diff):
         return False  # test-only table registered on Base.metadata by another module
+    if "uq_ml_models_one_production" in str(diff):
+        # Partial unique index: PostgreSQL reflects the WHERE predicate with cast
+        # syntax (status::text = 'production'::text), which never matches the
+        # metadata text verbatim; the index itself is declared and migrated.
+        return False
     # Enum(native_enum=False) is stored as VARCHAR + CHECK, so every such
     # column reflects back as VARCHAR and shows a spurious type diff.
     if isinstance(diff, tuple) and diff and diff[0] == "modify_type":

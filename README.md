@@ -42,9 +42,10 @@ committed as a reviewable unit. Milestones 1–3 are complete and on `main`.
 | M4 — Feature registry | `fs_v1` feature registry (27 as-of features), versioned feature snapshots, leakage guard (profiling delivered early in M3) | ✅ complete |
 | M5 — Customer health engine | Nine-pillar 0–100 composite health score from features, configurable weights/thresholds, bands, history, distribution | ✅ complete |
 | M6 — Segmentation | RFM (fixed-threshold R/F/M scores → 10 named segments), rank-based value tiers, and deterministic behavioural K-Means (silhouette k-selection); one membership per scheme, replaced on each run | ✅ complete |
-| M7–M15 | Churn/CLV models, revenue-at-risk, recommendations, campaigns, ROI simulator, dashboards, copilot, reporting, hardening | planned |
+| M7 — Churn model training | As-of training-set assembly (leakage-safe, censored), deterministic numpy pipeline (Logistic Regression + gradient-boosted trees), isotonic/Platt calibration, full evaluation (ROC-AUC/PR-AUC/Brier/…), and a versioned model registry with promotion (exactly one production model per type) | ✅ complete |
+| M8–M15 | Churn scoring + SHAP, CLV, revenue-at-risk, recommendations, campaigns, ROI simulator, dashboards, copilot, reporting, hardening | planned |
 
-Concretely, at the M6 checkpoint you can:
+Concretely, at the M7 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -61,11 +62,18 @@ Concretely, at the M6 checkpoint you can:
   value tiers (rank-based Platinum/Gold/Silver/Bronze), and behavioural K-Means
   clusters (deterministic, silhouette-selected) — and inspect per-segment counts
   and any customer's memberships.
+- Train a per-organization churn model on your feature history: leakage-safe
+  as-of dataset assembly, a deterministic pipeline (Logistic Regression + a
+  gradient-boosted-trees primary) with calibrated probabilities, a full holdout
+  evaluation (ROC-AUC, PR-AUC, Brier, precision@top-decile, calibration bins),
+  and a versioned registry — compare versions and promote the best to production
+  (exactly one production model per type).
 
-The predictive surface (churn/CLV models, recommendations, dashboards, copilot)
-is **not built yet** — those are milestones 7–15. The platform, security model,
-data pipeline, feature layer, health engine, and segmentation that feed the
-models are.
+Churn **scoring** (calibrated per-customer probabilities, SHAP drivers, at-risk
+ranking) and the rest of the predictive surface (CLV, recommendations,
+dashboards, copilot) are **not built yet** — those are milestones 8–15. The
+platform, security model, data pipeline, feature layer, health engine,
+segmentation, and now churn-model training that feed them are.
 
 ---
 
@@ -260,6 +268,7 @@ Current revisions:
 | `0004` | `feature_snapshots` (+ RLS policy) |
 | `0005` | `health_scores`, `org_settings` (+ RLS policies) |
 | `0006` | `segments`, `segment_memberships` (+ RLS policies) |
+| `0007` | `ml_models` (+ RLS policy, one-production partial unique index) |
 
 The app container runs `alembic upgrade head` on startup, so a fresh
 `docker compose up` needs no manual migration step.
@@ -272,10 +281,12 @@ The suite is split by what each test needs:
 
 - **Unit** (`tests/unit/`) — services with in-memory fakes and pure logic
   (validation, coercion, profiling, feature registry, health pillars/engine,
-  RFM grid, value tiers, K-Means clustering, state machines, tokens, passwords).
-  No database; runs anywhere in seconds.
+  RFM grid, value tiers, K-Means clustering, the churn ML stack — estimators,
+  calibration, metrics, splitting, dataset assembly, pipeline reproducibility —
+  state machines, tokens, passwords). No database; runs anywhere.
 - **Integration** (`tests/integration/`) — repositories and end-to-end flows
-  (import, features, health, segmentation) against a **real PostgreSQL**.
+  (import, features, health, segmentation, churn training) against a **real
+  PostgreSQL**.
 - **Security** (`tests/security/`) — the full RBAC permission matrix (every role
   × every guarded method), tenant isolation across two orgs, and DB-level RLS
   enforcement.
@@ -334,6 +345,9 @@ src/retainx/
     feature_engineering/     #   the fs_v1 registry + snapshot service
     health/  settings/       #   health scoring engine + tunable org settings
     segmentation/            #   RFM, value tiers, behavioural K-Means clustering
+    churn/                   #   as-of training-set assembly + model service
+  ml/                        # shared ML plumbing (numpy; no feature logic)
+    models.py  calibration.py  split.py  evaluation.py  pipeline.py  registry.py
   app/
     container.py             # DI container (composition root)
     facade.py                # the single entry point the UI may import
@@ -386,8 +400,8 @@ machine, and a `service` that ties them together and drives the
 The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M7** Churn prediction (XGBoost + calibrated probabilities + SHAP)
-- **M8** Root cause, CLV, revenue-at-risk
+- **M8** Churn scoring (calibrated per-customer probabilities + SHAP drivers),
+  root cause, CLV, revenue-at-risk
 - **M9** Recommendation engine + business rules
 - **M10** Campaigns + closed-loop learning
 - **M11** ROI simulator

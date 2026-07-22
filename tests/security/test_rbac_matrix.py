@@ -8,16 +8,23 @@ guarded surfaces.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
+from decimal import Decimal
+from typing import cast
+from uuid import uuid4
 
 import pytest
 
+from retainx.core.auth_context import AuthContext
 from retainx.core.authz import PERMISSION_MATRIX, Permission
 from retainx.core.exceptions import PermissionDeniedError
 from retainx.core.pagination import PageRequest
-from retainx.domain.enums import ImportEntityType, Role
-from retainx.domain.read_models import CustomerFilter
+from retainx.domain.entities import FeatureSnapshot, MlModel
+from retainx.domain.enums import CustomerStatus, ImportEntityType, ModelStatus, ModelType, Role
+from retainx.domain.read_models import CustomerFilter, CustomerUpsert
+from retainx.features.churn.schemas import TrainRequest
 from retainx.features.organization.schemas import InviteUserRequest, UpdateOrgRequest
-from tests.factories import unique_email
+from tests.factories import FIXED_NOW, unique_email
 from tests.harness import Harness
 
 _CUSTOMER_CSV = b"external_customer_id,name,mrr,status\nC1,Acme,100,active\n"
@@ -131,6 +138,76 @@ def _segment_stats(h: Harness, ctx: object) -> object:
     return h.segmentation_service.get_scheme_stats(ctx, SegmentScheme.RFM)  # type: ignore[arg-type]
 
 
+def _seed_churn_labels(h: Harness, org_id: object) -> None:
+    cutoff = FIXED_NOW - timedelta(days=200)
+    churn_date = (FIXED_NOW - timedelta(days=170)).date()
+    for i in range(60):
+        positive = i % 3 == 0
+        ext = f"C{i}"
+        h.customers.upsert_batch(
+            org_id,  # type: ignore[arg-type]
+            [
+                CustomerUpsert(
+                    external_customer_id=ext,
+                    name=ext,
+                    mrr=Decimal("100"),
+                    status=CustomerStatus.CHURNED if positive else CustomerStatus.ACTIVE,
+                    churned_at=churn_date if positive else None,
+                )
+            ],
+        )
+        customer = h.customers.get_by_external_id(org_id, ext)  # type: ignore[arg-type]
+        assert customer is not None
+        h.feature_snapshots.add(
+            FeatureSnapshot(
+                id=uuid4(),
+                org_id=org_id,  # type: ignore[arg-type]
+                customer_id=customer.id,
+                feature_set_version="fs_v1",
+                computed_at=cutoff + timedelta(hours=i),
+                features={
+                    "recency_days": (300.0 if positive else 10.0) + i * 0.01,
+                    "usage_events_30d": 1.0 if positive else 40.0,
+                    "frequency_365d": 1.0 if positive else 12.0,
+                },
+            )
+        )
+
+
+def _model_train(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    _seed_churn_labels(h, auth.org_id)
+    return h.churn_service.train_model(auth, TrainRequest())
+
+
+def _model_list(h: Harness, ctx: object) -> object:
+    return h.churn_service.list_models(cast(AuthContext, ctx))
+
+
+def _model_promote(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    # Seed a staging model directly so the ALLOWED path has one to promote
+    # without paying for a full training run in the matrix sweep.
+    model = MlModel(
+        id=uuid4(),
+        org_id=auth.org_id,
+        model_type=ModelType.CHURN,
+        version=1,
+        algorithm="logistic_regression",
+        status=ModelStatus.STAGING,
+        feature_set_version="fs_v1",
+        hyperparameters={},
+        metrics={},
+        training_rows=60,
+        training_data_hash="0" * 64,
+        artifact_path="p",
+        trained_by=auth.user_id,
+        trained_at=h.clock.now(),
+    )
+    h.ml_models.add(model)
+    return h.churn_service.promote_model(auth, model.id)
+
+
 GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
     ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
@@ -153,6 +230,9 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("SettingsService.update_health_settings", Permission.SETTINGS_MANAGE, _settings_update),
     ("SegmentationService.run_rfm", Permission.SEGMENT_COMPUTE, _segment_run),
     ("SegmentationService.get_scheme_stats", Permission.SEGMENT_VIEW, _segment_stats),
+    ("ChurnService.train_model", Permission.MODEL_TRAIN, _model_train),
+    ("ChurnService.promote_model", Permission.MODEL_PROMOTE, _model_promote),
+    ("ChurnService.list_models", Permission.MODEL_VIEW, _model_list),
 ]
 
 
@@ -171,6 +251,9 @@ def test_matrix_matches_architecture_document() -> None:
     assert PERMISSION_MATRIX[Permission.SETTINGS_MANAGE] == frozenset({Role.ADMIN})
     assert PERMISSION_MATRIX[Permission.SEGMENT_VIEW] == frozenset(Role)
     assert PERMISSION_MATRIX[Permission.SEGMENT_COMPUTE] == frozenset({Role.ADMIN, Role.ANALYST})
+    assert PERMISSION_MATRIX[Permission.MODEL_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.MODEL_TRAIN] == frozenset({Role.ADMIN, Role.ANALYST})
+    assert PERMISSION_MATRIX[Permission.MODEL_PROMOTE] == frozenset({Role.ADMIN, Role.ANALYST})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

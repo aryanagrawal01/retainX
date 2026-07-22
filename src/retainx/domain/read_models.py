@@ -183,3 +183,27 @@ class FeatureComputationResult:
     customers_processed: int
     feature_set_version: str
     computed_at: datetime
+
+
+# --- Churn training rows (M7) -----------------------------------------------
+# One feature snapshot joined with its customer's churn outcome. The as-of
+# labeling, censoring, and leakage guard are applied by the pure dataset builder
+# (features/churn/training.py); the repository only assembles these raw rows.
+
+
+@dataclass(frozen=True, slots=True)
+class TrainingSnapshotRow:
+    """A feature snapshot plus the churn outcome of its customer.
+
+    ``computed_at`` is the as-of cutoff at which the features were computed;
+    the label is derived from whether ``churned_at`` falls in the window after
+    that cutoff, so features and labels never overlap in time.
+    """
+
+    snapshot_id: UUID
+    customer_id: UUID
+    feature_set_version: str
+    computed_at: datetime
+    features: dict[str, Any]
+    customer_status: CustomerStatus
+    churned_at: date | None

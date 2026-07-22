@@ -1402,6 +1402,8 @@ class CustomerRepository(Protocol):
 7. Register: metrics, hyperparameters, feature_set_version, training_data_hash (SHA-256 of sorted row ids + cutoff), artifact via joblib to org-partitioned volume path.
 8. Promotion to `production` is an explicit human action; partial unique index guarantees exactly one production model per org per type.
 
+> **Implementation note (M7 — ADR-0008):** scikit-learn and XGBoost cannot be imported in the supported runtime (native OpenMP init hangs the process), so this protocol is realized by a self-contained, deterministic **numpy** stack in `retainx/ml/` — `LogisticRegression` (baseline) and a numpy `GradientBoostedTrees` (the primary, in the XGBoost slot, stored as algorithm `gradient_boosted_trees`), isotonic/Platt calibration, and the full metric set — with joblib persistence unchanged. The label window uses explicit censoring (rows whose window has not fully elapsed are dropped), and the split prioritizes temporal ordering over stratification. Milestone 7 delivers steps 1–8 (training + registry + promotion); §15.5 scoring is Milestone 8.
+
 ### 15.5 Scoring Protocol
 
 - Batch scoring loads the production model, computes fresh feature snapshots, predicts calibrated probabilities.
@@ -1718,9 +1720,10 @@ Fifteen milestones. Each is independently testable with explicit exit criteria; 
 *Scope:* RFM segmentation with named segments; value tiers; K-Means behavioral clustering with k selection and cluster profiling; membership storage; Segments UI with segment stats.
 *Exit criteria:* RFM assignments match hand-computed fixtures; clustering deterministic under fixed seed; every customer holds exactly one membership per scheme.
 
-**M7 — Churn Prediction Engine**
-*Scope:* as-of training-set assembly; XGBoost + LogReg baseline; calibration; evaluation + quality gate; model registry with promotion flow; batch scoring with confidence; SHAP top-N storage; heuristic cold-start fallback; Models UI (train, compare, promote).
-*Exit criteria:* ML test suite passes (synthetic AUC floor, calibration sanity, SHAP determinism, leakage guard); exactly-one-production-model constraint tested; fallback path renders honestly when no model exists; scoring meets NFR-02.
+**M7 — Churn Model Training** *(training half; scoring is M8 — see ADR-0008)*
+*Scope:* as-of training-set assembly (leakage-safe, censored); LogReg baseline + gradient-boosted-trees primary (numpy, ADR-0008); calibration; evaluation + quality gate; versioned model registry with promotion flow; Models UI (train, history, metrics, best-model indicator, version detail).
+*Exit criteria (delivered):* ML test suite passes (synthetic AUC floor, calibration sanity, leakage guard, reproducibility); exactly-one-production-model constraint tested at the DB level; RLS + tenant isolation on `ml_models`; Black/Ruff/MyPy clean; coverage ≥ 90%.
+*Deferred to M8:* batch scoring with confidence, SHAP top-N storage, heuristic cold-start fallback, at-risk ranking (NFR-02).
 
 **M8 — Root Cause + CLV + Revenue at Risk**
 *Scope:* reason-code taxonomy and SHAP mapping; org-level driver aggregation; CLV model + heuristic fallback; retention_value; revenue-risk snapshots with all breakdowns and trend storage; at-risk queue (sorted by $ at risk); customer-level cause display.

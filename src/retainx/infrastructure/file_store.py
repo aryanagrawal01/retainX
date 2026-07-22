@@ -43,6 +43,11 @@ class LocalFileStore:
             org_id, category, f"{uuid4().hex}__{_safe_name(filename)}", text.encode("utf-8")
         )
 
+    def save_bytes(self, org_id: UUID, category: str, filename: str, content: bytes) -> str:
+        return self._write_bytes(
+            org_id, category, f"{uuid4().hex}__{_safe_name(filename)}", content
+        )
+
     def read(self, org_id: UUID, relative_path: str) -> bytes:
         return self._resolve_within_org(org_id, relative_path).read_bytes()
 

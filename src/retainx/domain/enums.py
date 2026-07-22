@@ -149,3 +149,42 @@ class ValueTier(StrEnum):
     GOLD = "Gold"
     SILVER = "Silver"
     BRONZE = "Bronze"
+
+
+class ModelType(StrEnum):
+    """Kinds of ML model tracked in the registry (ARCHITECTURE.md section 9.4).
+
+    Values are persisted in the ``ml_models.model_type`` CHECK constraint. M7
+    trains ``churn`` models; ``clv`` and ``clustering`` are reserved for later
+    milestones so the registry schema is stable from the start.
+    """
+
+    CHURN = "churn"
+    CLV = "clv"
+    CLUSTERING = "clustering"
+
+
+class ModelStatus(StrEnum):
+    """Lifecycle status of a registered model (FR-CP-05).
+
+    Persisted in the ``ml_models.status`` CHECK constraint. A partial unique
+    index guarantees at most one ``production`` model per (org, model_type);
+    models are never deleted, only ``archived`` (ARCHITECTURE.md section 15.7).
+    """
+
+    STAGING = "staging"
+    PRODUCTION = "production"
+    ARCHIVED = "archived"
+
+
+class ModelAlgorithm(StrEnum):
+    """Training algorithms RetainX ships (ARCHITECTURE.md section 15.4).
+
+    ``gradient_boosted_trees`` is RetainX's own deterministic numpy gradient
+    boosting, standing in for the architecture's XGBoost slot; scikit-learn and
+    XGBoost cannot be imported in the supported runtime (ADR-0008). The stored
+    string is informational metadata, not a DB-constrained value.
+    """
+
+    LOGISTIC_REGRESSION = "logistic_regression"
+    GRADIENT_BOOSTED_TREES = "gradient_boosted_trees"

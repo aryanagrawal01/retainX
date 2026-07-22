@@ -74,7 +74,7 @@ module = ["streamlit.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["pandas.*", "numpy.*"]
+module = ["pandas.*", "numpy.*", "joblib", "joblib.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -96,6 +96,7 @@ omit = [
 ]
 
 [tool.coverage.report]
-# NFR-14 floor; ratchets up as service/repository layers land in M2+.
-fail_under = 70
+# NFR-14 floor; ratcheted to 90 at M7 (the ML pipeline lands with full unit,
+# repository, and integration coverage).
+fail_under = 90
 show_missing = true

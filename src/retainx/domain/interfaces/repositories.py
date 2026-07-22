@@ -24,6 +24,7 @@ from retainx.domain.entities import (
     HealthScore,
     ImportJob,
     Invitation,
+    MlModel,
     Organization,
     OrgSettings,
     Segment,
@@ -31,7 +32,7 @@ from retainx.domain.entities import (
     User,
     UserSession,
 )
-from retainx.domain.enums import SegmentScheme
+from retainx.domain.enums import ModelStatus, ModelType, SegmentScheme
 from retainx.domain.read_models import (
     CustomerFilter,
     CustomerUpsert,
@@ -40,6 +41,7 @@ from retainx.domain.read_models import (
     NpsResponseInsert,
     PaymentInsert,
     SupportTicketInsert,
+    TrainingSnapshotRow,
     TransactionInsert,
     UpsertResult,
     UsageEventInsert,
@@ -214,3 +216,37 @@ class SegmentMembershipRepository(Protocol):
     def counts_by_scheme(self, org_id: UUID, scheme: SegmentScheme) -> Mapping[str, int]:
         """Customer count per segment name within a scheme."""
         ...
+
+
+class TrainingDataRepository(Protocol):
+    """Assembles raw churn-training rows: every feature snapshot joined with its
+    customer's churn outcome. The as-of labeling and leakage guard are applied
+    downstream by the pure dataset builder (features/churn/training.py)."""
+
+    def load_training_rows(
+        self, org_id: UUID, feature_set_version: str
+    ) -> list[TrainingSnapshotRow]:
+        """All snapshots of the given feature-set version with each customer's
+        current status and churn date, ordered by ``computed_at`` ascending."""
+        ...
+
+
+class MlModelRepository(Protocol):
+    """The versioned model registry (FR-CP-05). Models are never deleted, only
+    archived; a partial unique index enforces one production model per type."""
+
+    def add(self, model: MlModel) -> None: ...
+    def get(self, org_id: UUID, model_id: UUID) -> MlModel | None: ...
+    def list_by_type(self, org_id: UUID, model_type: ModelType) -> list[MlModel]:
+        """Every version of a model type, newest version first."""
+        ...
+
+    def next_version(self, org_id: UUID, model_type: ModelType) -> int:
+        """The next monotonic version number for this org and model type."""
+        ...
+
+    def get_production(self, org_id: UUID, model_type: ModelType) -> MlModel | None:
+        """The current production model of this type, if one is promoted."""
+        ...
+
+    def update_status(self, org_id: UUID, model_id: UUID, status: ModelStatus) -> None: ...

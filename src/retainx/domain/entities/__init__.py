@@ -15,6 +15,7 @@ from retainx.domain.entities.events import (
     UsageEvent,
 )
 from retainx.domain.entities.imports import DataProfile, ImportJob
+from retainx.domain.entities.ml import MlModel
 from retainx.domain.entities.organization import Organization
 from retainx.domain.entities.platform import AuditLog, OrgSettings
 from retainx.domain.entities.segments import Segment, SegmentMembership
@@ -29,6 +30,7 @@ __all__ = [
     "HealthScore",
     "ImportJob",
     "Invitation",
+    "MlModel",
     "NpsResponse",
     "OrgSettings",
     "Organization",

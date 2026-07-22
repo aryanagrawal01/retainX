@@ -15,6 +15,7 @@ transaction that has switched to a dedicated non-superuser probe role via
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -25,19 +26,21 @@ from sqlalchemy.exc import DBAPIError
 from retainx.app.container import Container
 from retainx.app.facade import AppFacade
 from retainx.core.pagination import PageRequest
-from retainx.domain.entities import Customer
-from retainx.domain.enums import CustomerStatus, SegmentScheme
+from retainx.domain.entities import Customer, MlModel
+from retainx.domain.enums import CustomerStatus, ModelStatus, ModelType, SegmentScheme
 from retainx.domain.read_models import CustomerFilter, CustomerUpsert
 from retainx.features.auth.schemas import RegisterOrgRequest
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork
 from retainx.infrastructure.repositories import (
     SqlCustomerRepository,
+    SqlMlModelRepository,
     SqlSegmentRepository,
 )
 from tests.factories import KNOWN_PASSWORD, unique_email, unique_org_name
 
 pytestmark = pytest.mark.integration
 
+NOW = datetime(2026, 7, 20, 12, 0, tzinfo=UTC)
 _PROBE_ROLE = "retainx_rls_probe"
 _RLS_TABLES = (
     "customers",
@@ -53,6 +56,7 @@ _RLS_TABLES = (
     "org_settings",
     "segments",
     "segment_memberships",
+    "ml_models",
 )
 
 
@@ -191,3 +195,50 @@ def test_segments_rls_scopes_to_bound_org(
     assert count_segments(None) == 0  # no GUC -> fail closed
     assert count_segments(org_a) == 1  # bound to owner
     assert count_segments(org_b) == 0  # bound to a different org
+
+
+def _seed_ml_model(container: Container, org_id: UUID) -> None:
+    from uuid import uuid4
+
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlMlModelRepository(uow.session).add(
+            MlModel(
+                id=uuid4(),
+                org_id=org_id,
+                model_type=ModelType.CHURN,
+                version=1,
+                algorithm="logistic_regression",
+                status=ModelStatus.STAGING,
+                feature_set_version="fs_v1",
+                hyperparameters={},
+                metrics={},
+                training_rows=600,
+                training_data_hash="a" * 64,
+                artifact_path="p",
+                trained_by=None,
+                trained_at=NOW,
+            )
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_ml_models_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_ml_model(app_container, org_a)
+
+    def count_models(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM ml_models")
+            ).scalar_one()
+
+    assert count_models(None) == 0  # no GUC -> fail closed
+    assert count_models(org_a) == 1  # bound to owner
+    assert count_models(org_b) == 0  # bound to a different org

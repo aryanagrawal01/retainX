@@ -7,6 +7,9 @@ empty / NotFound. Grows with every milestone that adds tenant-owned tables.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import text
 
@@ -15,7 +18,8 @@ from retainx.app.facade import AppFacade
 from retainx.core.auth_context import AuthContext
 from retainx.core.exceptions import NotFoundError
 from retainx.core.pagination import PageRequest
-from retainx.domain.enums import ImportEntityType, Role, SegmentScheme
+from retainx.domain.entities import MlModel
+from retainx.domain.enums import ImportEntityType, ModelStatus, ModelType, Role, SegmentScheme
 from retainx.domain.read_models import CustomerFilter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.organization.schemas import InviteUserRequest
@@ -23,6 +27,7 @@ from retainx.features.settings.schemas import UpdateHealthSettingsRequest
 from retainx.infrastructure.repositories import (
     SqlAuditLogRepository,
     SqlInvitationRepository,
+    SqlMlModelRepository,
     SqlSessionRepository,
     SqlUserRepository,
 )
@@ -240,6 +245,40 @@ class TestServiceScoping:
         assert app_facade.list_segments(ctx_a, SegmentScheme.RFM) == []
         with pytest.raises(NotFoundError):
             app_facade.get_customer_segments(ctx_a, customer_b.id)
+
+    def test_models_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        # Org B registers a model directly in its own scope.
+        model = MlModel(
+            id=uuid4(),
+            org_id=ctx_b.org_id,
+            model_type=ModelType.CHURN,
+            version=1,
+            algorithm="logistic_regression",
+            status=ModelStatus.PRODUCTION,
+            feature_set_version="fs_v1",
+            hyperparameters={},
+            metrics={},
+            training_rows=600,
+            training_data_hash="b" * 64,
+            artifact_path="p",
+            trained_by=None,
+            trained_at=datetime(2026, 7, 20, tzinfo=UTC),
+        )
+        with app_container.unit_of_work() as uow:
+            uow.bind_org(ctx_b.org_id)
+            SqlMlModelRepository(uow.session).add(model)
+            uow.commit()
+
+        # Org A sees none of org B's registry and cannot fetch B's model by id.
+        assert app_facade.list_models(ctx_a) == []
+        with pytest.raises(NotFoundError):
+            app_facade.get_model(ctx_a, model.id)
 
 
 class TestTenantGucPlumbing:

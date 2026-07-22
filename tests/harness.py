@@ -15,6 +15,7 @@ from retainx.domain.enums import Role
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.auth.service import AuthService
+from retainx.features.churn.service import ChurnService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
 from retainx.features.health.service import HealthService
@@ -31,6 +32,10 @@ from tests.fakes import (
     InMemoryOrganizationRepository,
     InMemorySessionRepository,
     InMemoryUserRepository,
+)
+from tests.fakes_churn import (
+    InMemoryMlModelRepository,
+    InMemoryTrainingDataRepository,
 )
 from tests.fakes_features import (
     InMemoryFeatureSnapshotRepository,
@@ -168,6 +173,21 @@ class Harness:
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,
+        )
+
+        # M7 churn training / model registry graph.
+        self.ml_models = InMemoryMlModelRepository()
+        self.training_data = InMemoryTrainingDataRepository(self.feature_snapshots, self.customers)
+        self.churn_service = ChurnService(
+            uow_factory=self.uow_factory,
+            training_data=lambda _s: self.training_data,
+            models=lambda _s: self.ml_models,
+            file_store=self.file_store,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
+            min_rows=40,
+            min_positives=8,
         )
 
     # --- Conveniences --------------------------------------------------------

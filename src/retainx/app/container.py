@@ -18,6 +18,7 @@ from retainx.core.time import Clock, SystemClock
 from retainx.domain.interfaces.gateways import FileStore
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.service import AuthService
+from retainx.features.churn.service import ChurnService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
 from retainx.features.health.service import HealthService
@@ -38,11 +39,13 @@ from retainx.infrastructure.repositories import (
     SqlHealthScoreRepository,
     SqlImportJobRepository,
     SqlInvitationRepository,
+    SqlMlModelRepository,
     SqlOrganizationRepository,
     SqlOrgSettingsRepository,
     SqlSegmentMembershipRepository,
     SqlSegmentRepository,
     SqlSessionRepository,
+    SqlTrainingDataRepository,
     SqlUserRepository,
 )
 from retainx.observability.logging import configure_logging, get_logger
@@ -186,6 +189,18 @@ class Container:
             segments=SqlSegmentRepository,
             memberships=SqlSegmentMembershipRepository,
             customers=SqlCustomerRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def churn_service(self) -> ChurnService:
+        return ChurnService(
+            uow_factory=self.unit_of_work,
+            training_data=SqlTrainingDataRepository,
+            models=SqlMlModelRepository,
+            file_store=self.file_store,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,

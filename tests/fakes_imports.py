@@ -259,6 +259,11 @@ class InMemoryFileStore:
         self.files[(org_id, path)] = text.encode("utf-8")
         return path
 
+    def save_bytes(self, org_id: UUID, category: str, filename: str, content: bytes) -> str:
+        path = f"{org_id}/{category}/{uuid4().hex}__{filename}"
+        self.files[(org_id, path)] = content
+        return path
+
     def read(self, org_id: UUID, relative_path: str) -> bytes:
         if not relative_path.startswith(f"{org_id}/"):
             raise TenantIsolationError(f"{relative_path} not owned by {org_id}")

@@ -29,3 +29,8 @@ class FileStore(Protocol):
         """Persist a generated text artifact (e.g. an error-report CSV);
         return its store-relative path."""
         ...
+
+    def save_bytes(self, org_id: UUID, category: str, filename: str, content: bytes) -> str:
+        """Persist a generated binary artifact (e.g. a serialized model);
+        return its store-relative path."""
+        ...

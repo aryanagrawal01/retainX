@@ -32,6 +32,9 @@ class Permission(StrEnum):
     HEALTH_COMPUTE = "health.compute"  # run health scoring
     SEGMENT_VIEW = "segment.view"  # view segments / stats (all roles)
     SEGMENT_COMPUTE = "segment.compute"  # run segmentation
+    MODEL_VIEW = "model.view"  # view the model registry / metrics (all roles)
+    MODEL_TRAIN = "model.train"  # train a churn model
+    MODEL_PROMOTE = "model.promote"  # promote a model to production
     SETTINGS_VIEW = "settings.view"  # view org settings (all roles)
     SETTINGS_MANAGE = "settings.manage"  # edit org settings
 
@@ -51,6 +54,11 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     Permission.HEALTH_COMPUTE: frozenset({Role.ADMIN, Role.ANALYST}),
     Permission.SEGMENT_VIEW: _ALL_ROLES,
     Permission.SEGMENT_COMPUTE: frozenset({Role.ADMIN, Role.ANALYST}),
+    # Section 17.3: model registry visible to all; training/promotion is the
+    # Analyst's job (UC-05), also open to Admin.
+    Permission.MODEL_VIEW: _ALL_ROLES,
+    Permission.MODEL_TRAIN: frozenset({Role.ADMIN, Role.ANALYST}),
+    Permission.MODEL_PROMOTE: frozenset({Role.ADMIN, Role.ANALYST}),
     Permission.SETTINGS_VIEW: _ALL_ROLES,
     # Section 17.3: "Manage org, users, settings, rules" -> Admin.
     Permission.SETTINGS_MANAGE: frozenset({Role.ADMIN}),
