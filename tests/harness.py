@@ -20,6 +20,7 @@ from retainx.features.feature_engineering.service import FeatureEngineeringServi
 from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
+from retainx.features.segmentation.service import SegmentationService
 from retainx.features.settings.service import SettingsService
 from tests.conftest import SettingsFactory
 from tests.factories import FIXED_NOW, KNOWN_PASSWORD, make_org, make_user, unique_email
@@ -45,6 +46,10 @@ from tests.fakes_imports import (
     InMemoryEventRepository,
     InMemoryFileStore,
     InMemoryImportJobRepository,
+)
+from tests.fakes_segments import (
+    InMemorySegmentMembershipRepository,
+    InMemorySegmentRepository,
 )
 
 
@@ -145,6 +150,20 @@ class Harness:
             snapshots=lambda _s: self.feature_snapshots,
             scores=lambda _s: self.health_scores,
             settings=lambda _s: self.org_settings,
+            customers=lambda _s: self.customers,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+        # M6 segmentation graph.
+        self.segments = InMemorySegmentRepository()
+        self.segment_memberships = InMemorySegmentMembershipRepository(self.segments)
+        self.segmentation_service = SegmentationService(
+            uow_factory=self.uow_factory,
+            snapshots=lambda _s: self.feature_snapshots,
+            segments=lambda _s: self.segments,
+            memberships=lambda _s: self.segment_memberships,
             customers=lambda _s: self.customers,
             audit=self.audit,
             guard=self.guard,

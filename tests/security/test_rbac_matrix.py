@@ -121,6 +121,16 @@ def _settings_update(h: Harness, ctx: object) -> object:
     )
 
 
+def _segment_run(h: Harness, ctx: object) -> object:
+    return h.segmentation_service.run_rfm(ctx)  # type: ignore[arg-type]
+
+
+def _segment_stats(h: Harness, ctx: object) -> object:
+    from retainx.domain.enums import SegmentScheme
+
+    return h.segmentation_service.get_scheme_stats(ctx, SegmentScheme.RFM)  # type: ignore[arg-type]
+
+
 GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
     ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
@@ -141,6 +151,8 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("HealthService.get_distribution", Permission.HEALTH_VIEW, _health_distribution),
     ("SettingsService.get_settings", Permission.SETTINGS_VIEW, _settings_get),
     ("SettingsService.update_health_settings", Permission.SETTINGS_MANAGE, _settings_update),
+    ("SegmentationService.run_rfm", Permission.SEGMENT_COMPUTE, _segment_run),
+    ("SegmentationService.get_scheme_stats", Permission.SEGMENT_VIEW, _segment_stats),
 ]
 
 
@@ -157,6 +169,8 @@ def test_matrix_matches_architecture_document() -> None:
     assert PERMISSION_MATRIX[Permission.HEALTH_COMPUTE] == frozenset({Role.ADMIN, Role.ANALYST})
     assert PERMISSION_MATRIX[Permission.SETTINGS_VIEW] == frozenset(Role)
     assert PERMISSION_MATRIX[Permission.SETTINGS_MANAGE] == frozenset({Role.ADMIN})
+    assert PERMISSION_MATRIX[Permission.SEGMENT_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.SEGMENT_COMPUTE] == frozenset({Role.ADMIN, Role.ANALYST})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

@@ -28,6 +28,7 @@ class AuditAction(StrEnum):
 
     FEATURES_COMPUTED = "features.computed"
     HEALTH_COMPUTED = "health.computed"
+    SEGMENTS_COMPUTED = "segments.computed"
     SETTINGS_UPDATED = "settings.updated"
 
     PERMISSION_DENIED = "permission.denied"

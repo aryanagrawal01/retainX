@@ -116,3 +116,36 @@ class HealthPillar(StrEnum):
     ENGAGEMENT = "engagement"
     NPS = "nps"
     TENURE = "tenure"
+
+
+class SegmentScheme(StrEnum):
+    """The three segmentation schemes (FR-SEG). Persisted in the segments table
+    CHECK constraint; a customer holds one membership per scheme."""
+
+    RFM = "rfm"
+    VALUE = "value"
+    BEHAVIORAL = "behavioral"
+
+
+class RfmSegment(StrEnum):
+    """Named RFM segments (FR-SEG-01). Values are stored segment names."""
+
+    CHAMPIONS = "Champions"
+    LOYAL = "Loyal"
+    POTENTIAL_LOYALIST = "Potential Loyalist"
+    NEW_CUSTOMER = "New Customer"
+    PROMISING = "Promising"
+    NEEDS_ATTENTION = "Needs Attention"
+    AT_RISK = "At Risk"
+    CANT_LOSE = "Can't Lose Them"
+    HIBERNATING = "Hibernating"
+    LOST = "Lost"
+
+
+class ValueTier(StrEnum):
+    """Value-segmentation tiers by revenue quantile (FR-SEG-02)."""
+
+    PLATINUM = "Platinum"
+    GOLD = "Gold"
+    SILVER = "Silver"
+    BRONZE = "Bronze"

@@ -17,6 +17,7 @@ from retainx.domain.entities.events import (
 from retainx.domain.entities.imports import DataProfile, ImportJob
 from retainx.domain.entities.organization import Organization
 from retainx.domain.entities.platform import AuditLog, OrgSettings
+from retainx.domain.entities.segments import Segment, SegmentMembership
 from retainx.domain.entities.user import Invitation, User, UserSession
 
 __all__ = [
@@ -33,6 +34,8 @@ __all__ = [
     "Organization",
     "OrgScopedMixin",
     "Payment",
+    "Segment",
+    "SegmentMembership",
     "SupportTicket",
     "TimestampMixin",
     "Transaction",

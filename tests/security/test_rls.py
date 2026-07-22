@@ -26,11 +26,14 @@ from retainx.app.container import Container
 from retainx.app.facade import AppFacade
 from retainx.core.pagination import PageRequest
 from retainx.domain.entities import Customer
-from retainx.domain.enums import CustomerStatus
+from retainx.domain.enums import CustomerStatus, SegmentScheme
 from retainx.domain.read_models import CustomerFilter, CustomerUpsert
 from retainx.features.auth.schemas import RegisterOrgRequest
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork
-from retainx.infrastructure.repositories import SqlCustomerRepository
+from retainx.infrastructure.repositories import (
+    SqlCustomerRepository,
+    SqlSegmentRepository,
+)
 from tests.factories import KNOWN_PASSWORD, unique_email, unique_org_name
 
 pytestmark = pytest.mark.integration
@@ -48,6 +51,8 @@ _RLS_TABLES = (
     "feature_snapshots",
     "health_scores",
     "org_settings",
+    "segments",
+    "segment_memberships",
 )
 
 
@@ -156,3 +161,33 @@ def test_with_check_blocks_foreign_org_insert(
             )
         )
         uow.commit()
+
+
+def _seed_segment(container: Container, org_id: UUID) -> None:
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlSegmentRepository(uow.session).upsert(
+            org_id, SegmentScheme.RFM, "Champions", "top customers", {}
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_segments_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_segment(app_container, org_a)
+
+    def count_segments(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM segments")
+            ).scalar_one()
+
+    assert count_segments(None) == 0  # no GUC -> fail closed
+    assert count_segments(org_a) == 1  # bound to owner
+    assert count_segments(org_b) == 0  # bound to a different org

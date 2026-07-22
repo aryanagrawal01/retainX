@@ -23,6 +23,7 @@ from retainx.features.feature_engineering.service import FeatureEngineeringServi
 from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
+from retainx.features.segmentation.service import SegmentationService
 from retainx.features.settings.service import SettingsService
 from retainx.infrastructure.db.engine import create_db_engine
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork, create_session_factory
@@ -39,6 +40,8 @@ from retainx.infrastructure.repositories import (
     SqlInvitationRepository,
     SqlOrganizationRepository,
     SqlOrgSettingsRepository,
+    SqlSegmentMembershipRepository,
+    SqlSegmentRepository,
     SqlSessionRepository,
     SqlUserRepository,
 )
@@ -169,6 +172,19 @@ class Container:
             snapshots=SqlFeatureSnapshotRepository,
             scores=SqlHealthScoreRepository,
             settings=SqlOrgSettingsRepository,
+            customers=SqlCustomerRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def segmentation_service(self) -> SegmentationService:
+        return SegmentationService(
+            uow_factory=self.unit_of_work,
+            snapshots=SqlFeatureSnapshotRepository,
+            segments=SqlSegmentRepository,
+            memberships=SqlSegmentMembershipRepository,
             customers=SqlCustomerRepository,
             audit=self.audit_writer,
             guard=self.guard,

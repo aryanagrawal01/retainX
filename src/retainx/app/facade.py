@@ -14,7 +14,7 @@ import retainx
 from retainx.app.container import Container
 from retainx.core.auth_context import AuthContext
 from retainx.core.pagination import Page, PageRequest
-from retainx.domain.enums import Environment, ImportEntityType, Role
+from retainx.domain.enums import Environment, ImportEntityType, Role, SegmentScheme
 from retainx.domain.read_models import CustomerFilter
 from retainx.features.audit.schemas import AuditLogDTO
 from retainx.features.auth.schemas import (
@@ -52,6 +52,12 @@ from retainx.features.organization.schemas import (
     InviteUserRequest,
     OrganizationDTO,
     UpdateOrgRequest,
+)
+from retainx.features.segmentation.schemas import (
+    CustomerSegmentsDTO,
+    SegmentDTO,
+    SegmentRunResultDTO,
+    SegmentSchemeStatsDTO,
 )
 from retainx.features.settings.schemas import OrgSettingsDTO, UpdateHealthSettingsRequest
 from retainx.observability.health import ReadinessReport, readiness
@@ -209,6 +215,26 @@ class AppFacade:
 
     def get_health_history(self, ctx: AuthContext, customer_id: UUID) -> list[HealthPointDTO]:
         return self._container.health_service.get_history(ctx, customer_id)
+
+    # --- Segmentation --------------------------------------------------------
+
+    def run_rfm_segmentation(self, ctx: AuthContext) -> SegmentRunResultDTO:
+        return self._container.segmentation_service.run_rfm(ctx)
+
+    def run_value_segmentation(self, ctx: AuthContext) -> SegmentRunResultDTO:
+        return self._container.segmentation_service.run_value_tiers(ctx)
+
+    def run_behavioral_segmentation(self, ctx: AuthContext) -> SegmentRunResultDTO:
+        return self._container.segmentation_service.run_clustering(ctx)
+
+    def list_segments(self, ctx: AuthContext, scheme: SegmentScheme) -> list[SegmentDTO]:
+        return self._container.segmentation_service.list_segments(ctx, scheme)
+
+    def get_segment_stats(self, ctx: AuthContext, scheme: SegmentScheme) -> SegmentSchemeStatsDTO:
+        return self._container.segmentation_service.get_scheme_stats(ctx, scheme)
+
+    def get_customer_segments(self, ctx: AuthContext, customer_id: UUID) -> CustomerSegmentsDTO:
+        return self._container.segmentation_service.get_customer_segments(ctx, customer_id)
 
     # --- Settings ------------------------------------------------------------
 

@@ -41,10 +41,10 @@ committed as a reviewable unit. Milestones 1–3 are complete and on `main`.
 | M3 — Customer domain & import pipeline | Customer + 5 event entities; CSV/XLSX import with column mapping, validation, upsert, and job lifecycle; data profiling; PostgreSQL row-level security | ✅ complete |
 | M4 — Feature registry | `fs_v1` feature registry (27 as-of features), versioned feature snapshots, leakage guard (profiling delivered early in M3) | ✅ complete |
 | M5 — Customer health engine | Nine-pillar 0–100 composite health score from features, configurable weights/thresholds, bands, history, distribution | ✅ complete |
-| M6 — Segmentation | (next) |
+| M6 — Segmentation | RFM (fixed-threshold R/F/M scores → 10 named segments), rank-based value tiers, and deterministic behavioural K-Means (silhouette k-selection); one membership per scheme, replaced on each run | ✅ complete |
 | M7–M15 | Churn/CLV models, revenue-at-risk, recommendations, campaigns, ROI simulator, dashboards, copilot, reporting, hardening | planned |
 
-Concretely, at the M4 checkpoint you can:
+Concretely, at the M6 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -57,10 +57,15 @@ Concretely, at the M4 checkpoint you can:
 - Compute a 0–100 customer health score (nine weighted pillars) with bands, a
   per-customer breakdown and trend, and an org-wide distribution — with the
   pillar weights and band thresholds tunable in Settings.
+- Segment customers three ways — RFM (ten named segments from R/F/M scores),
+  value tiers (rank-based Platinum/Gold/Silver/Bronze), and behavioural K-Means
+  clusters (deterministic, silhouette-selected) — and inspect per-segment counts
+  and any customer's memberships.
 
 The predictive surface (churn/CLV models, recommendations, dashboards, copilot)
-is **not built yet** — those are milestones 6–15. The platform, security model,
-data pipeline, feature layer, and health engine that feed the models are.
+is **not built yet** — those are milestones 7–15. The platform, security model,
+data pipeline, feature layer, health engine, and segmentation that feed the
+models are.
 
 ---
 
@@ -254,6 +259,7 @@ Current revisions:
 | `0003` | `customers`, 5 event tables, `import_jobs`, `data_profiles`, and RLS policies on all business tables |
 | `0004` | `feature_snapshots` (+ RLS policy) |
 | `0005` | `health_scores`, `org_settings` (+ RLS policies) |
+| `0006` | `segments`, `segment_memberships` (+ RLS policies) |
 
 The app container runs `alembic upgrade head` on startup, so a fresh
 `docker compose up` needs no manual migration step.
@@ -266,9 +272,10 @@ The suite is split by what each test needs:
 
 - **Unit** (`tests/unit/`) — services with in-memory fakes and pure logic
   (validation, coercion, profiling, feature registry, health pillars/engine,
-  state machines, tokens, passwords). No database; runs anywhere in seconds.
+  RFM grid, value tiers, K-Means clustering, state machines, tokens, passwords).
+  No database; runs anywhere in seconds.
 - **Integration** (`tests/integration/`) — repositories and end-to-end flows
-  (import, features, health) against a **real PostgreSQL**.
+  (import, features, health, segmentation) against a **real PostgreSQL**.
 - **Security** (`tests/security/`) — the full RBAC permission matrix (every role
   × every guarded method), tenant isolation across two orgs, and DB-level RLS
   enforcement.
@@ -326,6 +333,7 @@ src/retainx/
     auth/  organization/  audit/  customers/  imports/  profiling/
     feature_engineering/     #   the fs_v1 registry + snapshot service
     health/  settings/       #   health scoring engine + tunable org settings
+    segmentation/            #   RFM, value tiers, behavioural K-Means clustering
   app/
     container.py             # DI container (composition root)
     facade.py                # the single entry point the UI may import
@@ -378,9 +386,6 @@ machine, and a `service` that ties them together and drives the
 The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M4** Feature registry
-- **M5** Customer health engine
-- **M6** Segmentation (RFM, value tiers, behavioural clustering)
 - **M7** Churn prediction (XGBoost + calibrated probabilities + SHAP)
 - **M8** Root cause, CLV, revenue-at-risk
 - **M9** Recommendation engine + business rules

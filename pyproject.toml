@@ -56,6 +56,10 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Tests may use magic values in assertions and fixtures.
 "tests/**" = ["PLR2004"]
+# The RFM/value score thresholds and grid levels are the segmentation spec
+# itself; naming each integer boundary would be noise, not clarity.
+"src/retainx/features/segmentation/rfm.py" = ["PLR2004"]
+"src/retainx/features/segmentation/value.py" = ["PLR2004"]
 
 [tool.mypy]
 python_version = "3.12"

@@ -21,6 +21,10 @@ from retainx.infrastructure.repositories.imports import (
     SqlDataProfileRepository,
     SqlImportJobRepository,
 )
+from retainx.infrastructure.repositories.segments import (
+    SqlSegmentMembershipRepository,
+    SqlSegmentRepository,
+)
 
 __all__ = [
     "SqlAuditLogRepository",
@@ -34,6 +38,8 @@ __all__ = [
     "SqlInvitationRepository",
     "SqlOrgSettingsRepository",
     "SqlOrganizationRepository",
+    "SqlSegmentMembershipRepository",
+    "SqlSegmentRepository",
     "SqlSessionRepository",
     "SqlUserRepository",
 ]

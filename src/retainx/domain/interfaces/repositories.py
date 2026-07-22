@@ -26,9 +26,12 @@ from retainx.domain.entities import (
     Invitation,
     Organization,
     OrgSettings,
+    Segment,
+    SegmentMembership,
     User,
     UserSession,
 )
+from retainx.domain.enums import SegmentScheme
 from retainx.domain.read_models import (
     CustomerFilter,
     CustomerUpsert,
@@ -181,3 +184,33 @@ class HealthScoreRepository(Protocol):
 class OrgSettingsRepository(Protocol):
     def add(self, settings: OrgSettings) -> None: ...
     def get(self, org_id: UUID) -> OrgSettings | None: ...
+
+
+class SegmentRepository(Protocol):
+    def upsert(
+        self,
+        org_id: UUID,
+        scheme: SegmentScheme,
+        name: str,
+        description: str | None,
+        profile: dict[str, object],
+    ) -> Segment:
+        """Get-or-create a segment by (org, scheme, name); refresh its
+        description/profile. Returns the persisted segment (with id)."""
+        ...
+
+    def list_by_scheme(self, org_id: UUID, scheme: SegmentScheme) -> list[Segment]: ...
+    def get(self, org_id: UUID, segment_id: UUID) -> Segment | None: ...
+
+
+class SegmentMembershipRepository(Protocol):
+    def add(self, membership: SegmentMembership) -> None: ...
+    def delete_scheme(self, org_id: UUID, scheme: SegmentScheme) -> int:
+        """Remove all memberships whose segment is of ``scheme`` (so a run can
+        replace them); returns the number removed."""
+        ...
+
+    def segments_for_customer(self, org_id: UUID, customer_id: UUID) -> list[Segment]: ...
+    def counts_by_scheme(self, org_id: UUID, scheme: SegmentScheme) -> Mapping[str, int]:
+        """Customer count per segment name within a scheme."""
+        ...
