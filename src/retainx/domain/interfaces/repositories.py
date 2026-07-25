@@ -19,6 +19,7 @@ from retainx.core.pagination import Page, PageRequest
 from retainx.domain.entities import (
     AuditLog,
     ChurnPrediction,
+    ClvPrediction,
     Customer,
     DataProfile,
     FeatureSnapshot,
@@ -28,6 +29,7 @@ from retainx.domain.entities import (
     MlModel,
     Organization,
     OrgSettings,
+    RevenueRiskSnapshot,
     Segment,
     SegmentMembership,
     User,
@@ -35,6 +37,7 @@ from retainx.domain.entities import (
 )
 from retainx.domain.enums import ModelStatus, ModelType, SegmentScheme
 from retainx.domain.read_models import (
+    ClvTrainingSnapshotRow,
     CustomerFilter,
     CustomerUpsert,
     FeatureInputs,
@@ -223,6 +226,11 @@ class SegmentMembershipRepository(Protocol):
         """Customer count per segment name within a scheme."""
         ...
 
+    def customer_segment_map(self, org_id: UUID, scheme: SegmentScheme) -> Mapping[UUID, str]:
+        """Every customer's segment name within one scheme, for the revenue-at-
+        risk breakdown-by-segment dimension (FR-RAR-02)."""
+        ...
+
 
 class TrainingDataRepository(Protocol):
     """Assembles raw churn-training rows: every feature snapshot joined with its
@@ -277,4 +285,44 @@ class ChurnPredictionRepository(Protocol):
     def latest_predicted_at(self, org_id: UUID) -> datetime | None: ...
     def band_distribution(self, org_id: UUID) -> Mapping[str, int]:
         """Count of customers by their latest prediction's risk band."""
+        ...
+
+
+class ClvTrainingDataRepository(Protocol):
+    """Assembles raw CLV-training rows: every feature snapshot joined with its
+    customer's forward 365-day revenue. The as-of censoring is applied
+    downstream by the pure dataset builder (features/clv/training.py)."""
+
+    def load_training_rows(
+        self, org_id: UUID, feature_set_version: str
+    ) -> list[ClvTrainingSnapshotRow]:
+        """All snapshots of the given feature-set version with each
+        customer's forward-365-day revenue, ordered by ``computed_at``
+        ascending."""
+        ...
+
+
+class ClvPredictionRepository(Protocol):
+    """Append-only CLV inference history (FR-CLV). Predictions are never
+    overwritten; each scoring run inserts new rows."""
+
+    def add(self, prediction: ClvPrediction) -> None: ...
+    def latest_for_customer(self, org_id: UUID, customer_id: UUID) -> ClvPrediction | None: ...
+    def latest_per_customer(self, org_id: UUID) -> list[ClvPrediction]:
+        """Each customer's most recent CLV prediction."""
+        ...
+
+    def top_by_retention_value(self, org_id: UUID, limit: int) -> list[ClvPrediction]:
+        """The highest-retention-value customers from their latest
+        predictions — the ranking currency across the decision surface."""
+        ...
+
+
+class RevenueRiskSnapshotRepository(Protocol):
+    """Append-only revenue-at-risk history (FR-RAR-03)."""
+
+    def add(self, snapshot: RevenueRiskSnapshot) -> None: ...
+    def latest(self, org_id: UUID) -> RevenueRiskSnapshot | None: ...
+    def trend(self, org_id: UUID, since: datetime) -> list[RevenueRiskSnapshot]:
+        """Snapshots at or after ``since``, oldest first, for the trend chart."""
         ...

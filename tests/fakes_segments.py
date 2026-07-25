@@ -98,3 +98,13 @@ class InMemorySegmentMembershipRepository:
             if segment is not None and segment.scheme is scheme:
                 counts[segment.name] = counts.get(segment.name, 0) + 1
         return counts
+
+    def customer_segment_map(self, org_id: UUID, scheme: SegmentScheme) -> Mapping[UUID, str]:
+        result: dict[UUID, str] = {}
+        for m in self.rows:
+            if m.org_id != org_id:
+                continue
+            segment = self._segments.rows.get(m.segment_id)
+            if segment is not None and segment.scheme is scheme:
+                result[m.customer_id] = segment.name
+        return result

@@ -109,6 +109,13 @@ class LogisticRegression:
     def predict_proba(self, x: FloatArray) -> FloatArray:
         return sigmoid(self.decision_function(x))
 
+    def feature_contributions(self, x_row: FloatArray) -> tuple[float, FloatArray]:
+        """Exact linear attribution for one row: ``coef_ * x_row``, which sums
+        exactly to ``decision_function`` with the intercept as bias — the
+        textbook exact SHAP value for a linear model against a zero
+        (standardized-mean) background (ARCHITECTURE.md section 15.5)."""
+        return self.intercept_, _f64(self.coef_ * x_row)
+
 
 # --- Gradient-boosted trees -------------------------------------------------
 
@@ -202,6 +209,25 @@ class _RegressionTree:
         self._predict_into(node.left, x, rows[goes_left], out)
         self._predict_into(node.right, x, rows[~goes_left], out)
 
+    def path_value_and_deltas(self, x_row: FloatArray) -> tuple[float, dict[int, float]]:
+        """Walk one row's decision path; return its leaf value and the
+        per-feature ``(child.value - parent.value)`` deltas along the way.
+
+        The deltas exactly decompose the leaf value: ``root.value +
+        sum(deltas.values()) == leaf value`` — the Saabas path-attribution
+        identity used by :meth:`GradientBoostedTrees.feature_contributions`.
+        """
+        deltas: dict[int, float] = {}
+        node = self.root
+        value = node.value
+        while not node.is_leaf:
+            assert node.left is not None and node.right is not None
+            child = node.left if x_row[node.feature] <= node.threshold else node.right
+            deltas[node.feature] = deltas.get(node.feature, 0.0) + (child.value - value)
+            value = child.value
+            node = child
+        return value, deltas
+
 
 @dataclass
 class GradientBoostedTrees:
@@ -249,3 +275,80 @@ class GradientBoostedTrees:
 
     def predict_proba(self, x: FloatArray) -> FloatArray:
         return sigmoid(self.decision_function(x))
+
+    def feature_contributions(self, x_row: FloatArray) -> tuple[float, FloatArray]:
+        """Saabas path attribution for one row (ARCHITECTURE.md section 15.5).
+
+        Sums each tree's root value and per-feature path deltas, scaled by the
+        learning rate; the result sums exactly to ``decision_function`` for
+        this row — a deterministic, dependency-free stand-in for TreeSHAP
+        (ADR-0008/ADR-0009: the ``shap`` package's compiled extensions are not
+        importable in the supported runtime either).
+        """
+        contributions = np.zeros(x_row.shape[0], dtype=float)
+        bias = self.init_
+        for tree in self.trees_:
+            bias += self.learning_rate * tree.root.value
+            _, deltas = tree.path_value_and_deltas(x_row)
+            for feature, delta in deltas.items():
+                contributions[feature] += self.learning_rate * delta
+        return bias, contributions
+
+
+@dataclass
+class GradientBoostedRegressor:
+    """Gradient boosting of regression trees on squared-error residuals.
+
+    The continuous-target counterpart to :class:`GradientBoostedTrees`, used
+    for CLV (ARCHITECTURE.md section 15.6): the gradient of squared error is
+    just the residual, so this reuses :class:`_RegressionTree` unchanged and
+    predicts directly in the target's own units (no sigmoid link).
+    Deterministic for a fixed seed, same as the classifier.
+    """
+
+    n_estimators: int = 100
+    learning_rate: float = 0.1
+    max_depth: int = 3
+    min_samples_leaf: int = 5
+    subsample: float = 1.0
+    random_state: int = 42
+    init_: float = 0.0
+    trees_: list[_RegressionTree] = field(default_factory=list)
+
+    def fit(self, x: FloatArray, y: FloatArray) -> GradientBoostedRegressor:
+        n_samples = x.shape[0]
+        self.init_ = float(y.mean())
+        self.trees_ = []
+        raw = np.full(n_samples, self.init_, dtype=float)
+        rng = np.random.RandomState(self.random_state)
+        for _ in range(self.n_estimators):
+            residual = _f64(y - raw)
+            if self.subsample < 1.0:
+                sample_size = max(2 * self.min_samples_leaf, int(self.subsample * n_samples))
+                idx = rng.choice(n_samples, size=sample_size, replace=False)
+                tree = _RegressionTree(self.max_depth, self.min_samples_leaf).fit(
+                    x[idx], residual[idx]
+                )
+            else:
+                tree = _RegressionTree(self.max_depth, self.min_samples_leaf).fit(x, residual)
+            raw += self.learning_rate * tree.predict(x)
+            self.trees_.append(tree)
+        return self
+
+    def predict(self, x: FloatArray) -> FloatArray:
+        raw = np.full(x.shape[0], self.init_, dtype=float)
+        for tree in self.trees_:
+            raw += self.learning_rate * tree.predict(x)
+        return raw
+
+    def feature_contributions(self, x_row: FloatArray) -> tuple[float, FloatArray]:
+        """Saabas path attribution for one row; see
+        :meth:`GradientBoostedTrees.feature_contributions`."""
+        contributions = np.zeros(x_row.shape[0], dtype=float)
+        bias = self.init_
+        for tree in self.trees_:
+            bias += self.learning_rate * tree.root.value
+            _, deltas = tree.path_value_and_deltas(x_row)
+            for feature, delta in deltas.items():
+                contributions[feature] += self.learning_rate * delta
+        return bias, contributions

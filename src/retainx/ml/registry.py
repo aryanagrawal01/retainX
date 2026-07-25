@@ -13,6 +13,7 @@ from collections.abc import Sequence
 
 import joblib
 
+from retainx.features.clv.pipeline import TrainedClvModel
 from retainx.ml.evaluation import EvaluationReport
 from retainx.ml.pipeline import TrainedChurnModel
 
@@ -33,6 +34,17 @@ def training_data_hash(
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def clv_training_data_hash(
+    labeled_rows: Sequence[tuple[str, float]], feature_set_version: str
+) -> str:
+    """CLV's counterpart to :func:`training_data_hash` — a continuous revenue
+    label rather than a binary churn label, no label-window horizon (the CLV
+    target window is the fixed 365-day forward revenue, section 15.6)."""
+    parts = [f"{snapshot_id}:{label:.2f}" for snapshot_id, label in sorted(labeled_rows)]
+    payload = "|".join([feature_set_version, *parts])
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def serialize_model(model: TrainedChurnModel) -> bytes:
     """Serialize a fitted pipeline to bytes via joblib (section 15.4 step 7)."""
     buffer = io.BytesIO()
@@ -45,6 +57,22 @@ def deserialize_model(data: bytes) -> TrainedChurnModel:
     model = joblib.load(io.BytesIO(data))
     if not isinstance(model, TrainedChurnModel):  # defensive: never trust bytes blindly
         raise TypeError(f"artifact is not a TrainedChurnModel: {type(model)!r}")
+    return model
+
+
+def serialize_clv_model(model: TrainedClvModel) -> bytes:
+    """Serialize a fitted CLV pipeline to bytes via joblib."""
+    buffer = io.BytesIO()
+    joblib.dump(model, buffer)
+    return buffer.getvalue()
+
+
+def deserialize_clv_model(data: bytes) -> TrainedClvModel:
+    """Reload a fitted CLV pipeline previously produced by
+    :func:`serialize_clv_model`."""
+    model = joblib.load(io.BytesIO(data))
+    if not isinstance(model, TrainedClvModel):  # defensive: never trust bytes blindly
+        raise TypeError(f"artifact is not a TrainedClvModel: {type(model)!r}")
     return model
 
 

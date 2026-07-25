@@ -114,6 +114,11 @@ class ChurnPrediction(OrgScopedMixin, TimestampMixin, Base):
     prediction history is preserved (never overwritten). Model version and
     feature-set version are denormalized onto the row so every prediction is a
     self-describing, reproducible record of exactly what produced it.
+
+    ``confidence``, ``shap_values``, and ``reason_codes`` are added by M9
+    (root cause, ADR-0009/ADR-0010) via the incremental-column pattern
+    (ADR-0006): nullable with safe defaults, so the M8 rows this table already
+    holds remain valid without a backfill.
     """
 
     __tablename__ = "churn_predictions"
@@ -133,6 +138,14 @@ class ChurnPrediction(OrgScopedMixin, TimestampMixin, Base):
     prediction_metadata: Mapped[dict[str, Any]] = mapped_column(
         JSON_VARIANT, nullable=False, default=dict
     )
+    # M9 (root cause, FR-RCA/FR-CP-03/04): calibration-support x
+    # feature-completeness confidence, top-N signed SHAP-style contributions,
+    # and the reason codes they map to via the taxonomy.
+    confidence: Mapped[Decimal] = mapped_column(Numeric(6, 5), nullable=False, default=Decimal("0"))
+    shap_values: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON_VARIANT, nullable=False, default=list
+    )
+    reason_codes: Mapped[list[str]] = mapped_column(JSON_VARIANT, nullable=False, default=list)
 
     __table_args__ = (
         Index(
@@ -146,5 +159,52 @@ class ChurnPrediction(OrgScopedMixin, TimestampMixin, Base):
             "org_id",
             "risk_band",
             "predicted_at",
+        ),
+    )
+
+
+CLV_METHOD_ENUM = Enum(
+    "model",
+    "heuristic",
+    name="clv_method",
+    native_enum=False,
+    create_constraint=True,
+    length=20,
+)
+
+
+class ClvPrediction(OrgScopedMixin, TimestampMixin, Base):
+    """A single customer-lifetime-value estimate for one customer (FR-CLV).
+
+    Append-only like :class:`ChurnPrediction`. ``model_id`` is ``NULL`` when
+    ``method == 'heuristic'`` (cold start — no production CLV model yet);
+    ``retention_value`` (CLV x churn probability) is the ranking currency used
+    across the rest of the decision surface (ARCHITECTURE.md section 15.6).
+    """
+
+    __tablename__ = "clv_predictions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    customer_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    model_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("ml_models.id"))
+    predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expected_revenue_12m: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    expected_revenue_24m: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    expected_profit_12m: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    expected_lifespan_months: Mapped[Decimal] = mapped_column(Numeric(6, 1), nullable=False)
+    retention_value: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    method: Mapped[str] = mapped_column(CLV_METHOD_ENUM, nullable=False)
+
+    __table_args__ = (
+        Index(
+            "ix_clv_predictions_org_cust_time",
+            "org_id",
+            "customer_id",
+            "predicted_at",
+        ),
+        Index(
+            "ix_clv_predictions_org_retention_value",
+            "org_id",
+            "retention_value",
         ),
     )

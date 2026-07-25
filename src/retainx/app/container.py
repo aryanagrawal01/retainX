@@ -20,11 +20,14 @@ from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.service import AuthService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
+from retainx.features.clv.service import ClvService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
 from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
+from retainx.features.revenue_risk.service import RevenueRiskService
+from retainx.features.root_cause.service import RootCauseService
 from retainx.features.segmentation.service import SegmentationService
 from retainx.features.settings.service import SettingsService
 from retainx.infrastructure.db.engine import create_db_engine
@@ -33,6 +36,8 @@ from retainx.infrastructure.file_store import LocalFileStore
 from retainx.infrastructure.repositories import (
     SqlAuditLogRepository,
     SqlChurnPredictionRepository,
+    SqlClvPredictionRepository,
+    SqlClvTrainingDataRepository,
     SqlCustomerRepository,
     SqlDataProfileRepository,
     SqlEventRepository,
@@ -44,6 +49,7 @@ from retainx.infrastructure.repositories import (
     SqlMlModelRepository,
     SqlOrganizationRepository,
     SqlOrgSettingsRepository,
+    SqlRevenueRiskSnapshotRepository,
     SqlSegmentMembershipRepository,
     SqlSegmentRepository,
     SqlSessionRepository,
@@ -217,6 +223,44 @@ class Container:
             snapshots=SqlFeatureSnapshotRepository,
             customers=SqlCustomerRepository,
             file_store=self.file_store,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def root_cause_service(self) -> RootCauseService:
+        return RootCauseService(
+            uow_factory=self.unit_of_work,
+            predictions=SqlChurnPredictionRepository,
+            customers=SqlCustomerRepository,
+            guard=self.guard,
+        )
+
+    @cached_property
+    def clv_service(self) -> ClvService:
+        return ClvService(
+            uow_factory=self.unit_of_work,
+            training_data=SqlClvTrainingDataRepository,
+            models=SqlMlModelRepository,
+            predictions=SqlClvPredictionRepository,
+            churn_predictions=SqlChurnPredictionRepository,
+            snapshots=SqlFeatureSnapshotRepository,
+            customers=SqlCustomerRepository,
+            file_store=self.file_store,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def revenue_risk_service(self) -> RevenueRiskService:
+        return RevenueRiskService(
+            uow_factory=self.unit_of_work,
+            churn_predictions=SqlChurnPredictionRepository,
+            customers=SqlCustomerRepository,
+            memberships=SqlSegmentMembershipRepository,
+            snapshots=SqlRevenueRiskSnapshotRepository,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,

@@ -26,7 +26,13 @@ from sqlalchemy.exc import DBAPIError
 from retainx.app.container import Container
 from retainx.app.facade import AppFacade
 from retainx.core.pagination import PageRequest
-from retainx.domain.entities import ChurnPrediction, Customer, MlModel
+from retainx.domain.entities import (
+    ChurnPrediction,
+    ClvPrediction,
+    Customer,
+    MlModel,
+    RevenueRiskSnapshot,
+)
 from retainx.domain.enums import (
     CustomerStatus,
     ModelStatus,
@@ -39,8 +45,10 @@ from retainx.features.auth.schemas import RegisterOrgRequest
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork
 from retainx.infrastructure.repositories import (
     SqlChurnPredictionRepository,
+    SqlClvPredictionRepository,
     SqlCustomerRepository,
     SqlMlModelRepository,
+    SqlRevenueRiskSnapshotRepository,
     SqlSegmentRepository,
 )
 from tests.factories import KNOWN_PASSWORD, unique_email, unique_org_name
@@ -65,6 +73,8 @@ _RLS_TABLES = (
     "segment_memberships",
     "ml_models",
     "churn_predictions",
+    "clv_predictions",
+    "revenue_risk_snapshots",
 )
 
 
@@ -314,3 +324,82 @@ def test_churn_predictions_rls_scopes_to_bound_org(
     assert count_predictions(None) == 0  # no GUC -> fail closed
     assert count_predictions(org_a) == 1  # bound to owner
     assert count_predictions(org_b) == 0  # bound to a different org
+
+
+def _seed_clv_prediction(container: Container, org_id: UUID) -> None:
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlClvPredictionRepository(uow.session).add(
+            ClvPrediction(
+                id=uuid4(),
+                org_id=org_id,
+                customer_id=uuid4(),
+                model_id=None,
+                predicted_at=NOW,
+                expected_revenue_12m=Decimal("1200.00"),
+                expected_revenue_24m=Decimal("2000.00"),
+                expected_profit_12m=Decimal("840.00"),
+                expected_lifespan_months=Decimal("18.0"),
+                retention_value=Decimal("120.00"),
+                method="heuristic",
+            )
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_clv_predictions_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_clv_prediction(app_container, org_a)
+
+    def count_predictions(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM clv_predictions")
+            ).scalar_one()
+
+    assert count_predictions(None) == 0  # no GUC -> fail closed
+    assert count_predictions(org_a) == 1  # bound to owner
+    assert count_predictions(org_b) == 0  # bound to a different org
+
+
+def _seed_revenue_risk_snapshot(container: Container, org_id: UUID) -> None:
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlRevenueRiskSnapshotRepository(uow.session).add(
+            RevenueRiskSnapshot(
+                id=uuid4(),
+                org_id=org_id,
+                computed_at=NOW,
+                mrr_at_risk=Decimal("500.00"),
+                arr_at_risk=Decimal("6000.00"),
+                breakdown={"region": {}, "product": {}, "segment": {}, "band": {}},
+            )
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_revenue_risk_snapshots_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_revenue_risk_snapshot(app_container, org_a)
+
+    def count_snapshots(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM revenue_risk_snapshots")
+            ).scalar_one()
+
+    assert count_snapshots(None) == 0  # no GUC -> fail closed
+    assert count_snapshots(org_a) == 1  # bound to owner
+    assert count_snapshots(org_b) == 0  # bound to a different org

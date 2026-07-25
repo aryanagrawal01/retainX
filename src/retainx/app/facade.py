@@ -14,7 +14,14 @@ import retainx
 from retainx.app.container import Container
 from retainx.core.auth_context import AuthContext
 from retainx.core.pagination import Page, PageRequest
-from retainx.domain.enums import Environment, ImportEntityType, ModelType, Role, SegmentScheme
+from retainx.domain.enums import (
+    Environment,
+    ImportEntityType,
+    ModelType,
+    RiskBand,
+    Role,
+    SegmentScheme,
+)
 from retainx.domain.read_models import CustomerFilter
 from retainx.features.audit.schemas import AuditLogDTO
 from retainx.features.auth.schemas import (
@@ -31,6 +38,13 @@ from retainx.features.churn.schemas import (
     PredictionSummaryDTO,
     ScoringRunDTO,
     TrainRequest,
+)
+from retainx.features.clv.schemas import (
+    ClvModelDTO,
+    ClvPredictionDTO,
+    ClvRankingDTO,
+    ClvRunResultDTO,
+    ClvTrainRequest,
 )
 from retainx.features.customers.schemas import (
     CustomerDTO,
@@ -60,6 +74,8 @@ from retainx.features.organization.schemas import (
     OrganizationDTO,
     UpdateOrgRequest,
 )
+from retainx.features.revenue_risk.schemas import AtRiskDollarDTO, RevenueRiskDTO
+from retainx.features.root_cause.schemas import CustomerRootCauseDTO, DriverAggregateDTO
 from retainx.features.segmentation.schemas import (
     CustomerSegmentsDTO,
     SegmentDTO,
@@ -279,6 +295,57 @@ class AppFacade:
 
     def get_prediction_summary(self, ctx: AuthContext) -> PredictionSummaryDTO:
         return self._container.churn_scoring_service.get_summary(ctx)
+
+    # --- Root cause (M9) -------------------------------------------------------
+
+    def get_customer_root_cause(
+        self, ctx: AuthContext, customer_id: UUID
+    ) -> CustomerRootCauseDTO | None:
+        return self._container.root_cause_service.get_customer_causes(ctx, customer_id)
+
+    def get_org_drivers(
+        self, ctx: AuthContext, risk_band: RiskBand | None = None
+    ) -> list[DriverAggregateDTO]:
+        return self._container.root_cause_service.get_org_drivers(ctx, risk_band)
+
+    # --- CLV (M9) ----------------------------------------------------------
+
+    def train_clv_model(self, ctx: AuthContext, req: ClvTrainRequest) -> ClvModelDTO:
+        return self._container.clv_service.train_model(ctx, req)
+
+    def promote_clv_model(self, ctx: AuthContext, model_id: UUID) -> ClvModelDTO:
+        return self._container.clv_service.promote_model(ctx, model_id)
+
+    def list_clv_models(self, ctx: AuthContext) -> list[ClvModelDTO]:
+        return self._container.clv_service.list_models(ctx)
+
+    def predict_all_clv(self, ctx: AuthContext) -> ClvRunResultDTO:
+        return self._container.clv_service.predict_all(ctx)
+
+    def get_clv(self, ctx: AuthContext, customer_id: UUID) -> ClvPredictionDTO | None:
+        return self._container.clv_service.get_clv(ctx, customer_id)
+
+    def get_top_clv_customers(self, ctx: AuthContext, limit: int = 20) -> list[ClvRankingDTO]:
+        return self._container.clv_service.get_top_by_retention_value(ctx, limit)
+
+    # --- Revenue at risk (M9) -------------------------------------------------
+
+    def compute_revenue_risk_snapshot(self, ctx: AuthContext) -> RevenueRiskDTO:
+        return self._container.revenue_risk_service.compute_snapshot(ctx)
+
+    def get_latest_revenue_risk(self, ctx: AuthContext) -> RevenueRiskDTO | None:
+        return self._container.revenue_risk_service.get_latest(ctx)
+
+    def get_revenue_risk_trend(
+        self, ctx: AuthContext, window_days: int = 90
+    ) -> list[RevenueRiskDTO]:
+        return self._container.revenue_risk_service.get_trend(ctx, window_days)
+
+    def get_revenue_risk_breakdown(self, ctx: AuthContext, dimension: str) -> dict[str, float]:
+        return self._container.revenue_risk_service.get_breakdown(ctx, dimension)
+
+    def get_revenue_at_risk_queue(self, ctx: AuthContext, limit: int = 20) -> list[AtRiskDollarDTO]:
+        return self._container.revenue_risk_service.get_at_risk_queue(ctx, limit)
 
     # --- Settings ------------------------------------------------------------
 

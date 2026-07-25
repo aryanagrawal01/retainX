@@ -32,6 +32,8 @@ class AuditAction(StrEnum):
     MODEL_TRAINED = "model.trained"
     MODEL_PROMOTED = "model.promoted"
     PREDICTIONS_COMPUTED = "predictions.computed"
+    CLV_COMPUTED = "clv.computed"
+    REVENUE_RISK_COMPUTED = "revenue_risk.computed"
     SETTINGS_UPDATED = "settings.updated"
 
     PERMISSION_DENIED = "permission.denied"

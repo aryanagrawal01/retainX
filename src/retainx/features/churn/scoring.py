@@ -9,6 +9,7 @@ artifact carries the exact feature order it was trained on.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -25,6 +26,10 @@ RISK_THRESHOLDS: tuple[tuple[float, RiskBand], ...] = (
 )
 # Probability at or above which the predicted class is "will churn".
 CHURN_THRESHOLD = 0.50
+
+# A calibration bin needs at least this many holdout rows to be considered
+# fully reliable evidence for a probability in that range (M9, section 15.5).
+_MIN_RELIABLE_BIN_SAMPLES = 30
 
 
 def risk_band(probability: float) -> RiskBand:
@@ -54,3 +59,25 @@ def score_probability(model: TrainedChurnModel, features: Mapping[str, object]) 
     vector = feature_row(dict(features), model.feature_names)
     matrix = np.asarray([vector], dtype=float)
     return float(model.predict_proba(matrix)[0])
+
+
+def calibration_bin_support(
+    probability: float, calibration_bins: Sequence[Mapping[str, Any]]
+) -> float:
+    """How much holdout evidence backs this probability level: the sample
+    count of the calibration bin ``probability`` falls in, as a fraction of
+    :data:`_MIN_RELIABLE_BIN_SAMPLES` (capped at 1.0). ``calibration_bins`` is
+    the model's stored ``metrics["calibration_bins"]`` from training."""
+    for b in calibration_bins:
+        lower, upper = float(b["lower"]), float(b["upper"])
+        in_bin = lower <= probability <= upper if upper >= 1.0 else lower <= probability < upper
+        if in_bin:
+            return min(1.0, float(b["count"]) / _MIN_RELIABLE_BIN_SAMPLES)
+    return 0.0
+
+
+def compute_confidence(feature_completeness_: float, calibration_support: float) -> float:
+    """Confidence = f(calibration-bin sample support, feature completeness)
+    (section 15.5) — the simple average of the two signals, each already
+    normalized to [0, 1]."""
+    return round((feature_completeness_ + calibration_support) / 2.0, 5)

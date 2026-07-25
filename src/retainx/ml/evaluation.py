@@ -161,6 +161,49 @@ def calibration_bins(
     return tuple(bins)
 
 
+@dataclass(frozen=True)
+class RegressionReport:
+    """Holdout evaluation for a continuous-target model (CLV, section 15.6)."""
+
+    rmse: float
+    mae: float
+    r2: float
+    mean_actual: float
+    mean_predicted: float
+    n_holdout: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def rmse(y_true: FloatArray, y_pred: FloatArray) -> float:
+    return float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
+
+
+def mae(y_true: FloatArray, y_pred: FloatArray) -> float:
+    return float(np.mean(np.abs(y_true - y_pred)))
+
+
+def r2_score(y_true: FloatArray, y_pred: FloatArray) -> float:
+    """Coefficient of determination; 0.0 (not undefined) when the holdout
+    target has zero variance, so a degenerate holdout never raises."""
+    ss_res = float(np.sum((y_true - y_pred) ** 2))
+    mean = float(y_true.mean())
+    ss_tot = float(np.sum((y_true - mean) ** 2))
+    return 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+
+
+def evaluate_regression(y_true: FloatArray, y_pred: FloatArray) -> RegressionReport:
+    return RegressionReport(
+        rmse=rmse(y_true, y_pred),
+        mae=mae(y_true, y_pred),
+        r2=r2_score(y_true, y_pred),
+        mean_actual=float(y_true.mean()),
+        mean_predicted=float(y_pred.mean()),
+        n_holdout=int(y_true.shape[0]),
+    )
+
+
 def evaluate(
     y_true: IntArray, y_prob: FloatArray, threshold: float = DEFAULT_THRESHOLD
 ) -> EvaluationReport:

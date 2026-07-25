@@ -23,6 +23,7 @@ from retainx.domain.entities import FeatureSnapshot, MlModel
 from retainx.domain.enums import CustomerStatus, ImportEntityType, ModelStatus, ModelType, Role
 from retainx.domain.read_models import CustomerFilter, CustomerUpsert
 from retainx.features.churn.schemas import TrainRequest
+from retainx.features.clv.schemas import ClvTrainRequest
 from retainx.features.organization.schemas import InviteUserRequest, UpdateOrgRequest
 from tests.factories import FIXED_NOW, unique_email
 from tests.harness import Harness
@@ -287,6 +288,67 @@ def _model_promote(h: Harness, ctx: object) -> object:
     return h.churn_service.promote_model(auth, model.id)
 
 
+def _seed_clv_labels(h: Harness, org_id: object) -> None:
+    """Seed >= min_rows snapshots whose 365-day revenue window has fully
+    elapsed relative to FIXED_NOW, so CLV training has labeled data."""
+    cutoff = FIXED_NOW - timedelta(days=400)
+    for i in range(45):
+        ext = f"CLV{i}"
+        h.customers.upsert_batch(
+            org_id,  # type: ignore[arg-type]
+            [CustomerUpsert(external_customer_id=ext, name=ext, mrr=Decimal("100"))],
+        )
+        customer = h.customers.get_by_external_id(org_id, ext)  # type: ignore[arg-type]
+        assert customer is not None
+        computed_at = cutoff + timedelta(hours=i)
+        h.feature_snapshots.add(
+            FeatureSnapshot(
+                id=uuid4(),
+                org_id=org_id,  # type: ignore[arg-type]
+                customer_id=customer.id,
+                feature_set_version="fs_v1",
+                computed_at=computed_at,
+                features={"mrr": 100.0, "recency_days": 10.0 + i * 0.1},
+            )
+        )
+        h.clv_training_data.add_revenue_event(
+            org_id,  # type: ignore[arg-type]
+            customer.id,
+            computed_at + timedelta(days=30),
+            Decimal("100"),
+        )
+
+
+def _clv_train(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    _seed_clv_labels(h, auth.org_id)
+    return h.clv_service.train_model(auth, ClvTrainRequest())
+
+
+def _clv_list(h: Harness, ctx: object) -> object:
+    return h.clv_service.list_models(cast(AuthContext, ctx))
+
+
+def _clv_predict_all(h: Harness, ctx: object) -> object:
+    return h.clv_service.predict_all(cast(AuthContext, ctx))
+
+
+def _clv_top(h: Harness, ctx: object) -> object:
+    return h.clv_service.get_top_by_retention_value(cast(AuthContext, ctx))
+
+
+def _revenue_risk_compute(h: Harness, ctx: object) -> object:
+    return h.revenue_risk_service.compute_snapshot(cast(AuthContext, ctx))
+
+
+def _revenue_risk_latest(h: Harness, ctx: object) -> object:
+    return h.revenue_risk_service.get_latest(cast(AuthContext, ctx))
+
+
+def _root_cause_org_drivers(h: Harness, ctx: object) -> object:
+    return h.root_cause_service.get_org_drivers(cast(AuthContext, ctx))
+
+
 GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
     ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
@@ -315,6 +377,13 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("ChurnScoringService.score_all", Permission.PREDICTION_RUN, _prediction_score_all),
     ("ChurnScoringService.score_customer", Permission.PREDICTION_RUN, _prediction_score_customer),
     ("ChurnScoringService.get_summary", Permission.PREDICTION_VIEW, _prediction_summary),
+    ("RootCauseService.get_org_drivers", Permission.PREDICTION_VIEW, _root_cause_org_drivers),
+    ("ClvService.train_model", Permission.CLV_RUN, _clv_train),
+    ("ClvService.list_models", Permission.CLV_VIEW, _clv_list),
+    ("ClvService.predict_all", Permission.CLV_RUN, _clv_predict_all),
+    ("ClvService.get_top_by_retention_value", Permission.CLV_VIEW, _clv_top),
+    ("RevenueRiskService.compute_snapshot", Permission.REVENUE_RISK_RUN, _revenue_risk_compute),
+    ("RevenueRiskService.get_latest", Permission.REVENUE_RISK_VIEW, _revenue_risk_latest),
 ]
 
 
@@ -338,6 +407,10 @@ def test_matrix_matches_architecture_document() -> None:
     assert PERMISSION_MATRIX[Permission.MODEL_PROMOTE] == frozenset({Role.ADMIN, Role.ANALYST})
     assert PERMISSION_MATRIX[Permission.PREDICTION_VIEW] == frozenset(Role)
     assert PERMISSION_MATRIX[Permission.PREDICTION_RUN] == frozenset({Role.ADMIN, Role.ANALYST})
+    assert PERMISSION_MATRIX[Permission.CLV_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.CLV_RUN] == frozenset({Role.ADMIN, Role.ANALYST})
+    assert PERMISSION_MATRIX[Permission.REVENUE_RISK_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.REVENUE_RISK_RUN] == frozenset({Role.ADMIN, Role.ANALYST})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

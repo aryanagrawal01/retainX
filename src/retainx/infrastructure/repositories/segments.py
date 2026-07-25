@@ -106,3 +106,11 @@ class SqlSegmentMembershipRepository(OrgScopedRepository[SegmentMembership]):
             .group_by(Segment.name)
         ).all()
         return {name: count for name, count in rows}
+
+    def customer_segment_map(self, org_id: UUID, scheme: SegmentScheme) -> Mapping[UUID, str]:
+        rows = self._session.execute(
+            select(SegmentMembership.customer_id, Segment.name)
+            .join(Segment, SegmentMembership.segment_id == Segment.id)
+            .where(SegmentMembership.org_id == org_id, Segment.scheme == scheme)
+        ).all()
+        return {customer_id: name for customer_id, name in rows}

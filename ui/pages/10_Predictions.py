@@ -141,6 +141,12 @@ else:
         f"latest of {len(facade.get_prediction_history(ctx, customer_id))} prediction(s)"
     )
 
+    root_cause = facade.get_customer_root_cause(ctx, customer_id)
+    if root_cause is not None and root_cause.causes:
+        st.markdown(f"**Why? (confidence {root_cause.confidence:.0%})**")
+        for cause in root_cause.causes:
+            st.write(f"- **{cause.label}** — driven by `{cause.top_feature}`")
+
     history = facade.get_prediction_history(ctx, customer_id)
     if len(history) > 1:
         st.markdown("**Prediction history**")

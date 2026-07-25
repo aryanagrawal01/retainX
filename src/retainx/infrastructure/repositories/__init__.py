@@ -1,5 +1,9 @@
 """SQLAlchemy implementations of the domain repository protocols."""
 
+from retainx.infrastructure.repositories.clv import (
+    SqlClvPredictionRepository,
+    SqlClvTrainingDataRepository,
+)
 from retainx.infrastructure.repositories.customer import SqlCustomerRepository
 from retainx.infrastructure.repositories.events import SqlEventRepository
 from retainx.infrastructure.repositories.features import (
@@ -23,6 +27,7 @@ from retainx.infrastructure.repositories.imports import (
 )
 from retainx.infrastructure.repositories.ml_models import SqlMlModelRepository
 from retainx.infrastructure.repositories.predictions import SqlChurnPredictionRepository
+from retainx.infrastructure.repositories.risk import SqlRevenueRiskSnapshotRepository
 from retainx.infrastructure.repositories.segments import (
     SqlSegmentMembershipRepository,
     SqlSegmentRepository,
@@ -32,6 +37,8 @@ from retainx.infrastructure.repositories.training import SqlTrainingDataReposito
 __all__ = [
     "SqlAuditLogRepository",
     "SqlChurnPredictionRepository",
+    "SqlClvPredictionRepository",
+    "SqlClvTrainingDataRepository",
     "SqlCustomerRepository",
     "SqlDataProfileRepository",
     "SqlEventRepository",
@@ -43,6 +50,7 @@ __all__ = [
     "SqlMlModelRepository",
     "SqlOrgSettingsRepository",
     "SqlOrganizationRepository",
+    "SqlRevenueRiskSnapshotRepository",
     "SqlSegmentMembershipRepository",
     "SqlSegmentRepository",
     "SqlSessionRepository",

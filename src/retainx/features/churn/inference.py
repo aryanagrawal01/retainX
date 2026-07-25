@@ -49,11 +49,15 @@ from retainx.features.churn.schemas import (
 )
 from retainx.features.churn.scoring import (
     CHURN_THRESHOLD,
+    calibration_bin_support,
+    compute_confidence,
     feature_completeness,
     predicted_class,
     risk_band,
     score_probability,
 )
+from retainx.features.root_cause.taxonomy import map_reason_codes
+from retainx.ml import explain
 from retainx.ml.pipeline import TrainedChurnModel
 from retainx.ml.registry import deserialize_model
 
@@ -273,6 +277,23 @@ class ChurnScoringService:
         now: datetime,
     ) -> ChurnPrediction:
         probability = score_probability(trained, snapshot.features)
+        completeness = feature_completeness(snapshot.features, trained.feature_names)
+
+        explanation = explain.explain(trained, snapshot.features)
+        top_drivers = explanation.top_drivers()
+        shap_values = [
+            {
+                "feature": feature,
+                "value": snapshot.features.get(feature),
+                "shap": round(contribution, 6),
+            }
+            for feature, contribution in top_drivers
+        ]
+        reason_codes = map_reason_codes(top_drivers)
+
+        support = calibration_bin_support(probability, model.metrics.get("calibration_bins", ()))
+        confidence = compute_confidence(completeness, support)
+
         return ChurnPrediction(
             id=uuid4(),
             org_id=org_id,
@@ -287,11 +308,12 @@ class ChurnScoringService:
             predicted_churn=predicted_class(probability),
             risk_band=risk_band(probability),
             prediction_metadata={
-                "feature_completeness": feature_completeness(
-                    snapshot.features, trained.feature_names
-                ),
+                "feature_completeness": completeness,
                 "threshold": CHURN_THRESHOLD,
             },
+            confidence=Decimal(str(confidence)),
+            shap_values=shap_values,
+            reason_codes=reason_codes,
         )
 
     @staticmethod

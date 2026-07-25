@@ -37,6 +37,10 @@ class Permission(StrEnum):
     MODEL_PROMOTE = "model.promote"  # promote a model to production
     PREDICTION_VIEW = "prediction.view"  # view churn predictions / dashboard (all roles)
     PREDICTION_RUN = "prediction.run"  # run churn scoring
+    CLV_VIEW = "clv.view"  # view CLV predictions / rankings (all roles)
+    CLV_RUN = "clv.run"  # train/promote CLV models, run CLV prediction
+    REVENUE_RISK_VIEW = "revenue_risk.view"  # view revenue-at-risk dashboard (all roles)
+    REVENUE_RISK_RUN = "revenue_risk.run"  # compute a revenue-at-risk snapshot
     SETTINGS_VIEW = "settings.view"  # view org settings (all roles)
     SETTINGS_MANAGE = "settings.manage"  # edit org settings
 
@@ -65,6 +69,12 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     # Admin/Analyst (same as other compute actions).
     Permission.PREDICTION_VIEW: _ALL_ROLES,
     Permission.PREDICTION_RUN: frozenset({Role.ADMIN, Role.ANALYST}),
+    # Section 17.3: same shape as churn prediction — dashboards visible to
+    # all, running the compute action is Admin/Analyst.
+    Permission.CLV_VIEW: _ALL_ROLES,
+    Permission.CLV_RUN: frozenset({Role.ADMIN, Role.ANALYST}),
+    Permission.REVENUE_RISK_VIEW: _ALL_ROLES,
+    Permission.REVENUE_RISK_RUN: frozenset({Role.ADMIN, Role.ANALYST}),
     Permission.SETTINGS_VIEW: _ALL_ROLES,
     # Section 17.3: "Manage org, users, settings, rules" -> Admin.
     Permission.SETTINGS_MANAGE: frozenset({Role.ADMIN}),

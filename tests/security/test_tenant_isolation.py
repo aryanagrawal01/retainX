@@ -19,7 +19,7 @@ from retainx.app.facade import AppFacade
 from retainx.core.auth_context import AuthContext
 from retainx.core.exceptions import NotFoundError
 from retainx.core.pagination import PageRequest
-from retainx.domain.entities import ChurnPrediction, MlModel
+from retainx.domain.entities import ChurnPrediction, ClvPrediction, MlModel, RevenueRiskSnapshot
 from retainx.domain.enums import (
     ImportEntityType,
     ModelStatus,
@@ -35,8 +35,10 @@ from retainx.features.settings.schemas import UpdateHealthSettingsRequest
 from retainx.infrastructure.repositories import (
     SqlAuditLogRepository,
     SqlChurnPredictionRepository,
+    SqlClvPredictionRepository,
     SqlInvitationRepository,
     SqlMlModelRepository,
+    SqlRevenueRiskSnapshotRepository,
     SqlSessionRepository,
     SqlUserRepository,
 )
@@ -343,6 +345,92 @@ class TestServiceScoping:
         assert summary_a.serving_model is None
         with pytest.raises(NotFoundError):
             app_facade.get_latest_prediction(ctx_a, customer_b)
+
+    def test_root_cause_clv_and_revenue_risk_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        customer_b = uuid4()
+        model = MlModel(
+            id=uuid4(),
+            org_id=ctx_b.org_id,
+            model_type=ModelType.CHURN,
+            version=1,
+            algorithm="logistic_regression",
+            status=ModelStatus.PRODUCTION,
+            feature_set_version="fs_v1",
+            hyperparameters={},
+            metrics={},
+            training_rows=600,
+            training_data_hash="c" * 64,
+            artifact_path="p",
+            trained_by=None,
+            trained_at=datetime(2026, 7, 20, tzinfo=UTC),
+        )
+        with app_container.unit_of_work() as uow:
+            uow.bind_org(ctx_b.org_id)
+            SqlMlModelRepository(uow.session).add(model)
+            uow.session.flush()  # the prediction's FK needs the model row present first
+            SqlChurnPredictionRepository(uow.session).add(
+                ChurnPrediction(
+                    id=uuid4(),
+                    org_id=ctx_b.org_id,
+                    customer_id=customer_b,
+                    model_id=model.id,
+                    model_version=1,
+                    feature_set_version="fs_v1",
+                    feature_snapshot_id=uuid4(),
+                    scoring_run_id=uuid4(),
+                    predicted_at=datetime(2026, 7, 20, tzinfo=UTC),
+                    probability=Decimal("0.9"),
+                    predicted_churn=True,
+                    risk_band=RiskBand.CRITICAL,
+                    prediction_metadata={},
+                    confidence=Decimal("0.8"),
+                    shap_values=[{"feature": "recency_days", "value": 300, "shap": 1.2}],
+                    reason_codes=["low_engagement"],
+                )
+            )
+            SqlClvPredictionRepository(uow.session).add(
+                ClvPrediction(
+                    id=uuid4(),
+                    org_id=ctx_b.org_id,
+                    customer_id=customer_b,
+                    model_id=None,
+                    predicted_at=datetime(2026, 7, 20, tzinfo=UTC),
+                    expected_revenue_12m=Decimal("1200.00"),
+                    expected_revenue_24m=Decimal("2000.00"),
+                    expected_profit_12m=Decimal("840.00"),
+                    expected_lifespan_months=Decimal("18.0"),
+                    retention_value=Decimal("120.00"),
+                    method="heuristic",
+                )
+            )
+            SqlRevenueRiskSnapshotRepository(uow.session).add(
+                RevenueRiskSnapshot(
+                    id=uuid4(),
+                    org_id=ctx_b.org_id,
+                    computed_at=datetime(2026, 7, 20, tzinfo=UTC),
+                    mrr_at_risk=Decimal("500.00"),
+                    arr_at_risk=Decimal("6000.00"),
+                    breakdown={"region": {}, "product": {}, "segment": {}, "band": {}},
+                )
+            )
+            uow.commit()
+
+        # Org A cannot read any of org B's root-cause, CLV, or revenue-risk data.
+        assert app_facade.get_org_drivers(ctx_a) == []
+        with pytest.raises(NotFoundError):
+            app_facade.get_customer_root_cause(ctx_a, customer_b)
+        with pytest.raises(NotFoundError):
+            app_facade.get_clv(ctx_a, customer_b)
+        assert app_facade.get_top_clv_customers(ctx_a) == []
+        assert app_facade.get_latest_revenue_risk(ctx_a) is None
+        assert app_facade.get_revenue_risk_trend(ctx_a) == []
+        assert app_facade.get_revenue_at_risk_queue(ctx_a) == []
 
 
 class TestTenantGucPlumbing:

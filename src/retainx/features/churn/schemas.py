@@ -124,6 +124,9 @@ class ChurnPredictionDTO(BaseModel):
     predicted_churn: bool
     risk_band: RiskBand
     metadata: dict[str, Any]
+    confidence: float
+    shap_values: list[dict[str, Any]]
+    reason_codes: list[str]
 
     @classmethod
     def from_entity(cls, prediction: ChurnPrediction) -> ChurnPredictionDTO:
@@ -140,6 +143,9 @@ class ChurnPredictionDTO(BaseModel):
             predicted_churn=prediction.predicted_churn,
             risk_band=prediction.risk_band,
             metadata=dict(prediction.prediction_metadata),
+            confidence=float(prediction.confidence),
+            shap_values=list(prediction.shap_values),
+            reason_codes=list(prediction.reason_codes),
         )
 
 

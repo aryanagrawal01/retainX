@@ -210,3 +210,33 @@ def test_predictions_are_tenant_scoped(app_facade: AppFacade, app_container: Con
         assert repo.latest_for_customer(org_b, customer) is None
         assert repo.latest_per_customer(org_b) == []
         assert dict(repo.band_distribution(org_b)) == {}
+
+
+def test_root_cause_columns_round_trip(app_container: Container, org_id: UUID) -> None:
+    """M9's confidence/shap_values/reason_codes columns survive a real INSERT
+    and SELECT (Decimal precision, JSONB list-of-dict, JSONB string array)."""
+    model_id = _seed_model(app_container, org_id)
+    customer = uuid4()
+    prediction = _prediction(
+        org_id, model_id, customer, probability="0.82", band=RiskBand.HIGH, predicted_at=NOW
+    )
+    prediction.confidence = Decimal("0.73000")
+    prediction.shap_values = [
+        {"feature": "recency_days", "value": 300.0, "shap": 1.234567},
+        {"feature": "tickets_90d", "value": 5.0, "shap": 0.456},
+    ]
+    prediction.reason_codes = ["low_engagement", "complaint_volume"]
+
+    with app_container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlChurnPredictionRepository(uow.session).add(prediction)
+        uow.commit()
+
+    with app_container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        stored = SqlChurnPredictionRepository(uow.session).latest_for_customer(org_id, customer)
+        assert stored is not None
+        assert stored.confidence == Decimal("0.73000")
+        assert stored.reason_codes == ["low_engagement", "complaint_volume"]
+        assert stored.shap_values[0]["feature"] == "recency_days"
+        assert stored.shap_values[1]["shap"] == 0.456

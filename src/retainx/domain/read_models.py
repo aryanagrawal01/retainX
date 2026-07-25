@@ -207,3 +207,23 @@ class TrainingSnapshotRow:
     features: dict[str, Any]
     customer_status: CustomerStatus
     churned_at: date | None
+
+
+# --- CLV training rows (M9) --------------------------------------------------
+# One feature snapshot plus the revenue realized by its customer in the
+# following 365 days. Mirrors TrainingSnapshotRow's shape; the as-of censoring
+# (window not yet fully elapsed) is applied downstream by the pure dataset
+# builder (features/clv/training.py), exactly like churn's TrainingSnapshotRow.
+
+
+@dataclass(frozen=True, slots=True)
+class ClvTrainingSnapshotRow:
+    """A feature snapshot plus the revenue-positive transaction total in the
+    365 days strictly after ``computed_at`` — the CLV regression label."""
+
+    snapshot_id: UUID
+    customer_id: UUID
+    feature_set_version: str
+    computed_at: datetime
+    features: dict[str, Any]
+    forward_revenue_365d: Decimal

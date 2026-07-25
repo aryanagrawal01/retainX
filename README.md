@@ -44,9 +44,10 @@ committed as a reviewable unit.
 | M6 — Segmentation | RFM (fixed-threshold R/F/M scores → 10 named segments), rank-based value tiers, and deterministic behavioural K-Means (silhouette k-selection); one membership per scheme, replaced on each run | ✅ complete |
 | M7 — Churn model training | As-of training-set assembly (leakage-safe, censored), deterministic numpy pipeline (Logistic Regression + gradient-boosted trees), isotonic/Platt calibration, full evaluation (ROC-AUC/PR-AUC/Brier/…), and a versioned model registry with promotion (exactly one production model per type) | ✅ complete |
 | M8 — Churn scoring & predictions | Load the production model and score customers from their latest compatible feature snapshots (never recomputed); versioned, append-only predictions with probability, predicted class, and risk band; deterministic + idempotent batch scoring; per-customer view and an org-level risk dashboard | ✅ complete |
-| M9–M16 | Root cause + SHAP, CLV, revenue-at-risk, recommendations, business rules, campaigns, closed-loop learning, ROI simulator, dashboards, copilot, reporting, hardening | planned |
+| M9 — Root cause, CLV & revenue at risk | Deterministic SHAP-style attribution (exact for LogReg, Saabas path attribution for GBT) mapped to a 6-code business taxonomy, plus a confidence score, stored on every prediction; CLV via a gradient-boosted regressor with an always-available heuristic fallback (retention value = CLV × churn probability); org-wide MRR/ARR at risk with region/product/segment/band breakdowns, trend history, and a dollar-ranked at-risk queue | ✅ complete |
+| M10–M16 | Recommendations, business rules, campaigns, closed-loop learning, ROI simulator, dashboards, copilot, reporting, hardening | planned |
 
-Concretely, at the M8 checkpoint you can:
+Concretely, at the M9 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -75,12 +76,27 @@ Concretely, at the M8 checkpoint you can:
   deterministic and idempotent (only newer snapshots re-score), and you get a
   per-customer view (probability, predicted class, risk band, model + feature-set
   version) plus an org-level risk dashboard (distribution, high-risk queue).
+- See *why* a customer is at risk: every prediction carries deterministic
+  SHAP-style feature attribution (exact for the LogReg baseline, Saabas path
+  attribution for the gradient-boosted primary — no `shap` package, same
+  runtime constraint as scikit-learn/XGBoost), mapped to a business reason
+  taxonomy (usage decline, complaint volume, late payments, low engagement,
+  downgrade, price sensitivity) with a calibration- and completeness-based
+  confidence score, plus an org-wide view of the most common drivers.
+- Estimate customer lifetime value — a gradient-boosted regressor predicts
+  12-month forward revenue from the same feature registry churn uses, with an
+  always-available heuristic fallback (expected lifespan from monthly churn
+  probability × MRR × margin) for cold start. Retention value (CLV × churn
+  probability) ranks customers by what saving them is worth.
+- See total revenue at risk — MRR/ARR exposure summed from every customer's
+  MRR × churn probability, broken down by region, product, RFM segment, and
+  risk band, with trend history and a dollar-ranked at-risk queue.
 
-Root-cause explainability (SHAP drivers, reason codes, calibrated confidence),
-CLV, revenue-at-risk, recommendations, campaigns, and the rest of the decision
-surface are **not built yet** — those are milestones 9–16. The platform,
-security model, data pipeline, feature layer, health engine, segmentation, and
-now churn model **training and scoring** that feed them are.
+Recommendations, business rules, campaigns, closed-loop learning, the ROI
+simulator, and the rest of the decision/action surface are **not built yet**
+— those are milestones 10–16. The platform, security model, data pipeline,
+feature layer, health engine, segmentation, and churn/CLV/root-cause/
+revenue-risk analytics that feed them are.
 
 ---
 
@@ -409,7 +425,6 @@ machine, and a `service` that ties them together and drives the
 The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M9** Root cause (SHAP drivers + reason codes), CLV, revenue-at-risk
 - **M10** Recommendation engine + business rules
 - **M11** Campaigns + closed-loop learning
 - **M12** ROI simulator

@@ -17,11 +17,14 @@ from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.auth.service import AuthService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
+from retainx.features.clv.service import ClvService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
 from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
+from retainx.features.revenue_risk.service import RevenueRiskService
+from retainx.features.root_cause.service import RootCauseService
 from retainx.features.segmentation.service import SegmentationService
 from retainx.features.settings.service import SettingsService
 from tests.conftest import SettingsFactory
@@ -39,6 +42,7 @@ from tests.fakes_churn import (
     InMemoryMlModelRepository,
     InMemoryTrainingDataRepository,
 )
+from tests.fakes_clv import InMemoryClvPredictionRepository, InMemoryClvTrainingDataRepository
 from tests.fakes_features import (
     InMemoryFeatureSnapshotRepository,
     InMemoryFeatureSourceRepository,
@@ -54,6 +58,7 @@ from tests.fakes_imports import (
     InMemoryFileStore,
     InMemoryImportJobRepository,
 )
+from tests.fakes_risk import InMemoryRevenueRiskSnapshotRepository
 from tests.fakes_segments import (
     InMemorySegmentMembershipRepository,
     InMemorySegmentRepository,
@@ -201,6 +206,41 @@ class Harness:
             snapshots=lambda _s: self.feature_snapshots,
             customers=lambda _s: self.customers,
             file_store=self.file_store,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+        # M9 root cause / CLV / revenue-at-risk graph.
+        self.root_cause_service = RootCauseService(
+            uow_factory=self.uow_factory,
+            predictions=lambda _s: self.churn_predictions,
+            customers=lambda _s: self.customers,
+            guard=self.guard,
+        )
+        self.clv_training_data = InMemoryClvTrainingDataRepository(self.feature_snapshots)
+        self.clv_predictions = InMemoryClvPredictionRepository()
+        self.clv_service = ClvService(
+            uow_factory=self.uow_factory,
+            training_data=lambda _s: self.clv_training_data,
+            models=lambda _s: self.ml_models,
+            predictions=lambda _s: self.clv_predictions,
+            churn_predictions=lambda _s: self.churn_predictions,
+            snapshots=lambda _s: self.feature_snapshots,
+            customers=lambda _s: self.customers,
+            file_store=self.file_store,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
+            min_rows=40,
+        )
+        self.revenue_risk_snapshots = InMemoryRevenueRiskSnapshotRepository()
+        self.revenue_risk_service = RevenueRiskService(
+            uow_factory=self.uow_factory,
+            churn_predictions=lambda _s: self.churn_predictions,
+            customers=lambda _s: self.customers,
+            memberships=lambda _s: self.segment_memberships,
+            snapshots=lambda _s: self.revenue_risk_snapshots,
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,
