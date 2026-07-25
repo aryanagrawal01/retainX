@@ -59,6 +59,7 @@ from retainx.features.clv.schemas import (
     ClvRunResultDTO,
     ClvTrainRequest,
 )
+from retainx.features.copilot.schemas import CopilotAnswerDTO, SupportedQuestionDTO
 from retainx.features.customers.schemas import (
     Customer360DTO,
     CustomerDTO,
@@ -488,6 +489,14 @@ class AppFacade:
 
     def convert_scenario_to_campaign(self, ctx: AuthContext, scenario_id: UUID) -> CampaignDTO:
         return self._container.roi_simulator_service.to_campaign(ctx, scenario_id)
+
+    # --- Copilot (M14) ---------------------------------------------------------
+
+    def ask_copilot(self, ctx: AuthContext, question: str) -> CopilotAnswerDTO:
+        return self._container.copilot_service.ask(ctx, question)
+
+    def list_supported_copilot_questions(self, ctx: AuthContext) -> list[SupportedQuestionDTO]:
+        return self._container.copilot_service.list_supported_questions(ctx)
 
     # --- Settings ------------------------------------------------------------
 

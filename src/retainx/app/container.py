@@ -23,6 +23,7 @@ from retainx.features.campaigns.service import CampaignService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
 from retainx.features.clv.service import ClvService
+from retainx.features.copilot.service import CopilotService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
 from retainx.features.health.service import HealthService
@@ -341,6 +342,19 @@ class Container:
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,
+        )
+
+    @cached_property
+    def copilot_service(self) -> CopilotService:
+        return CopilotService(
+            revenue_risk=self.revenue_risk_service,
+            root_cause=self.root_cause_service,
+            segmentation=self.segmentation_service,
+            campaigns=self.campaign_service,
+            health=self.health_service,
+            clv=self.clv_service,
+            churn=self.churn_scoring_service,
+            guard=self.guard,
         )
 
     def shutdown(self) -> None:

@@ -48,6 +48,7 @@ class Permission(StrEnum):
     CAMPAIGN_MANAGE = "campaign.manage"  # create/edit/activate campaigns, record outcomes
     CAMPAIGN_APPROVE = "campaign.approve"  # approve/reject a submitted campaign
     ROI_SIMULATE = "roi.simulate"  # run/save/compare scenarios, convert to campaign
+    COPILOT_ASK = "copilot.ask"  # ask the AI business copilot a question (all roles)
     SETTINGS_VIEW = "settings.view"  # view org settings (all roles)
     SETTINGS_MANAGE = "settings.manage"  # edit org settings
 
@@ -102,6 +103,8 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     Permission.ROI_SIMULATE: frozenset(
         {Role.ADMIN, Role.EXECUTIVE, Role.ANALYST, Role.CAMPAIGN_MANAGER}
     ),
+    # Section 17.3: "Copilot" -> every role, including Read-only (UC-13).
+    Permission.COPILOT_ASK: _ALL_ROLES,
     Permission.SETTINGS_VIEW: _ALL_ROLES,
     # Section 17.3: "Manage org, users, settings, rules" -> Admin.
     Permission.SETTINGS_MANAGE: frozenset({Role.ADMIN}),

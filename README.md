@@ -49,9 +49,10 @@ committed as a reviewable unit.
 | M11 — Campaigns & closed-loop learning | Campaign lifecycle (draft → pending approval → approved/rejected → active → completed/cancelled → archived) with cohort resolution and frozen per-member baselines; contact/outcome tracking with realized retention lift, ROI, and cost-per-retained; outcomes update `action_effectiveness` Bayesian rates read by the next recommendation run *and* label the customer for the next model retraining run | ✅ complete |
 | M12 — ROI simulator | What-if scenarios for a cohort + action: three-band (pessimistic/expected/optimistic) cost, expected customers retained, revenue saved, net gain, ROI %, and break-even uplift; uplift defaults from historical action-effectiveness data or an explicit override; save/list/compare scenarios; convert a saved scenario straight into a draft campaign carrying full provenance | ✅ complete |
 | M13 — Dashboards & Customer 360 | Executive Dashboard (revenue at risk + trend, churn summary, health distribution, top root causes, active campaign ROI, dollar-ranked focus queue) and Analyst Dashboard (cohort explorer with CSV export, segment analytics, model performance, data quality) — both pure compositions of existing computations, no new derived metrics; full Customer 360 (profile, health trend, churn + root cause, CLV, event timeline merged across all 5 event streams, recommendations, campaign history) | ✅ complete |
-| M14–M16 | Copilot, reporting, hardening | planned |
+| M14 — AI Business Copilot | Grounded natural-language Q&A over seven fixed intents (revenue at risk, top at-risk customers, churn drivers, segment stats, campaign performance, health distribution, CLV rankings) via a deterministic keyword/pattern matcher — never an LLM; every answer cites its metric and computation timestamp; unrecognized or adversarial questions get an honest "cannot answer," never a fabricated number | ✅ complete |
+| M15–M16 | Reporting, hardening | planned |
 
-Concretely, at the M13 checkpoint you can:
+Concretely, at the M14 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -144,13 +145,18 @@ Concretely, at the M13 checkpoint you can:
   churn probability with root-cause drivers, CLV, an event timeline merged
   and sorted across all five event streams (transactions, usage, tickets,
   payments, NPS), current recommendations, and full campaign history.
+- Ask the AI Business Copilot a question in plain English — "How much
+  revenue is at risk?", "What's driving churn?", "How is our campaign
+  performing?" — and get a grounded answer with a citation (metric name +
+  computation timestamp), or an honest "I can't answer that from available
+  data" for anything outside its seven supported intents. Never a free-form
+  LLM, never a fabricated number.
 
-The AI copilot, notifications/reports, and the rest of the decision surface
-are **not built yet** — those are milestones 14–16. The platform, security
-model, data pipeline, feature layer, health engine, segmentation,
-churn/CLV/root-cause/revenue-risk analytics, recommendations, campaigns with
-closed-loop learning, the ROI simulator, and now dashboards + Customer 360
-are.
+Notifications/reports and hardening are **not built yet** — those are
+milestones 15–16. The platform, security model, data pipeline, feature
+layer, health engine, segmentation, churn/CLV/root-cause/revenue-risk
+analytics, recommendations, campaigns with closed-loop learning, the ROI
+simulator, dashboards + Customer 360, and now the AI Business Copilot are.
 
 ---
 
@@ -479,7 +485,6 @@ machine, and a `service` that ties them together and drives the
 The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M14** AI business copilot (grounded, no fabricated numbers)
 - **M15** Notifications, PDF reports, audit viewer
 - **M16** Hardening, performance, production readiness
 

@@ -1750,9 +1750,9 @@ Sixteen milestones. Each is independently testable with explicit exit criteria; 
 *Scope:* Executive Dashboard, Analyst Dashboard, full Customer 360 (profile, health trend, churn + SHAP, CLV, timeline, recommendations, campaign history); Streamlit's built-in Vega-Lite-backed chart primitives (`st.line_chart`/`st.bar_chart`, the M5/M9 precedent) rather than a new plotting dependency; role-gated navigation polish.
 *Exit criteria (delivered):* customer-360 query performance verified at scale (20k customers, one with 500 events, well under the 3s NFR-01 budget); every displayed metric traceable to a stored computation from an earlier milestone — the Executive/Analyst dashboards call only existing facade methods, no new derived metric; no page shows unexplained numbers.
 
-**M14 — AI Business Copilot**
+**M14 — AI Business Copilot** *(see ADR-0015)*
 *Scope:* intent registry (the 7 v1.0 intents), slot extraction, metric resolvers over existing services, citation rendering, cannot-answer handling, supported-questions UI, Copilot chat page.
-*Exit criteria:* every intent has resolver tests with known answers; adversarial question set returns cannot-answer (zero fabricated numbers — asserted); answers meet NFR-04; citations verified against stored computations.
+*Exit criteria (delivered):* every intent has resolver tests with known answers (`test_copilot_resolvers.py`); an adversarial question set returns cannot-answer (`test_copilot_intents.py`, `test_copilot_service.py`); answers meet NFR-04 (< 2s, asserted in `test_copilot_flow.py`); citations verified against stored computations, with `as_of` honestly `None` for the few metrics that have no natural computation timestamp.
 
 **M15 — Notifications, Reports & Audit Viewer**
 *Scope:* notification center + emission points (critical risk, approvals, imports, training, drift); PDF generation for all four report types with generation metadata; report library; audit log viewer with filters/export; System Health admin panel (metrics from §24).

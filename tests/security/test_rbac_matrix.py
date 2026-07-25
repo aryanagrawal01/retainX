@@ -465,6 +465,10 @@ def _campaign_list(h: Harness, ctx: object) -> object:
     return h.campaign_service.list_campaigns(cast(AuthContext, ctx), PageRequest())
 
 
+def _copilot_list_supported(h: Harness, ctx: object) -> object:
+    return h.copilot_service.list_supported_questions(cast(AuthContext, ctx))
+
+
 def _roi_simulate(h: Harness, ctx: object) -> object:
     auth = cast(AuthContext, ctx)
     _seed_action_catalog(h, auth.org_id)
@@ -530,6 +534,11 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("CampaignService.approve", Permission.CAMPAIGN_APPROVE, _campaign_approve),
     ("CampaignService.list_campaigns", Permission.CAMPAIGN_VIEW, _campaign_list),
     ("RoiSimulatorService.simulate", Permission.ROI_SIMULATE, _roi_simulate),
+    (
+        "CopilotService.list_supported_questions",
+        Permission.COPILOT_ASK,
+        _copilot_list_supported,
+    ),
 ]
 
 
@@ -570,6 +579,7 @@ def test_matrix_matches_architecture_document() -> None:
     assert PERMISSION_MATRIX[Permission.ROI_SIMULATE] == frozenset(
         {Role.ADMIN, Role.EXECUTIVE, Role.ANALYST, Role.CAMPAIGN_MANAGER}
     )
+    assert PERMISSION_MATRIX[Permission.COPILOT_ASK] == frozenset(Role)
 
 
 def test_every_permission_is_in_the_matrix() -> None:
