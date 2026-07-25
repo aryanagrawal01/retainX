@@ -51,9 +51,9 @@ committed as a reviewable unit.
 | M13 — Dashboards & Customer 360 | Executive Dashboard (revenue at risk + trend, churn summary, health distribution, top root causes, active campaign ROI, dollar-ranked focus queue) and Analyst Dashboard (cohort explorer with CSV export, segment analytics, model performance, data quality) — both pure compositions of existing computations, no new derived metrics; full Customer 360 (profile, health trend, churn + root cause, CLV, event timeline merged across all 5 event streams, recommendations, campaign history) | ✅ complete |
 | M14 — AI Business Copilot | Grounded natural-language Q&A over seven fixed intents (revenue at risk, top at-risk customers, churn drivers, segment stats, campaign performance, health distribution, CLV rankings) via a deterministic keyword/pattern matcher — never an LLM; every answer cites its metric and computation timestamp; unrecognized or adversarial questions get an honest "cannot answer," never a fabricated number | ✅ complete |
 | M15 — Notifications, Reports & Audit Viewer | In-app notification center (critical risk, campaign approvals, import completed/failed, model retrained); PDF report library (Executive, Board, Campaign, Customer) generated with `fpdf2`; Admin audit log viewer with CSV export; Admin System Health panel of live operational counters | ✅ complete |
-| M16 | Hardening, performance, production readiness | planned |
+| M16 — Hardening, performance & production readiness | Performance tests at NFR-01..04 targets (found and fixed a bulk-import scale bug in the process); upload-fuzzing security suite; dependency audit (`pyjwt` bumped for known CVEs); a rehearsed, scripted backup/restore procedure; `docker-compose.prod.yml` with resource limits and rotated logs; an end-to-end demo-data generator | ✅ complete |
 
-Concretely, at the M15 checkpoint you can:
+Concretely, with all 16 milestones complete, you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -167,12 +167,25 @@ Concretely, at the M15 checkpoint you can:
   latency, Copilot answer/cannot-answer ratio, and business-rule blocks,
   aggregated over a selectable rolling window.
 
-Hardening and production readiness are **not built yet** — that's milestone
-16. The platform, security model, data pipeline, feature layer, health
-engine, segmentation, churn/CLV/root-cause/revenue-risk analytics,
-recommendations, campaigns with closed-loop learning, the ROI simulator,
-dashboards + Customer 360, the AI Business Copilot, and now notifications,
-reports, and the audit/system-health admin views are.
+- Performance is verified, not assumed — a test suite asserts NFR-01..04
+  targets (dashboard/Customer 360 render time at 20k customers, batch churn
+  scoring throughput, CSV import throughput, Copilot latency) against a real
+  seeded volume, and that work found and fixed a genuine scale bug (see
+  ADR-0017).
+- Rehearse a real backup and restore with `scripts/backup.sh` /
+  `scripts/restore.sh` (`docs/runbooks/backup-restore.md`); generate a full,
+  realistic demo organization in one command with
+  `scripts/seed_demo_data.py`; deploy with `docker-compose.prod.yml`
+  (resource limits, rotated JSON logs, no insecure defaults).
+
+All 16 planned milestones are complete: the platform, security model, data
+pipeline, feature layer, health engine, segmentation,
+churn/CLV/root-cause/revenue-risk analytics, recommendations, campaigns with
+closed-loop learning, the ROI simulator, dashboards + Customer 360, the AI
+Business Copilot, notifications/reports/audit, and now hardening +
+production readiness. See ARCHITECTURE.md section 27 for what's next
+(Horizon 2+: LLM-layered Copilot, uplift modeling, real-time ingestion,
+Kubernetes/managed Postgres).
 
 ---
 
@@ -305,6 +318,23 @@ launches Streamlit. Open <http://localhost:8501>.
 The compose stack sets a dev-only `JWT_SECRET`; override it (via `.env` or the
 shell) for anything beyond local experimentation.
 
+### Production deployment
+
+`docker-compose.prod.yml` hardens the dev stack: pinned images, restart
+policies, CPU/memory limits, rotated JSON logs, and no insecure defaults.
+
+```bash
+JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))") \
+POSTGRES_PASSWORD=<a real secret> \
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Seed a full working demo once the stack is healthy:
+`DATABASE_URL=... python scripts/seed_demo_data.py` (see
+[scripts/seed_demo_data.py](scripts/seed_demo_data.py)). Back up and restore
+with `scripts/backup.sh` / `scripts/restore.sh` — see
+[docs/runbooks/backup-restore.md](docs/runbooks/backup-restore.md).
+
 ### Option B — local Python
 
 Requires Python 3.12+ and a reachable PostgreSQL 16.
@@ -388,11 +418,13 @@ The suite is split by what each test needs:
   (import, features, health, segmentation, churn training + scoring) against a
   **real PostgreSQL**.
 - **Security** (`tests/security/`) — the full RBAC permission matrix (every role
-  × every guarded method), tenant isolation across two orgs, and DB-level RLS
-  enforcement.
+  × every guarded method), tenant isolation across two orgs, DB-level RLS
+  enforcement, and upload fuzzing (oversized/malformed/adversarial files must
+  fail safely, never crash).
 - **Performance** (`tests/performance/`) — `slow`-marked tests that seed large
-  volumes to check NFR targets (e.g. the health distribution query at 20k
-  customers).
+  volumes to check every performance NFR: dashboard/Customer 360 render time
+  at 20k customers (NFR-01), batch churn-scoring throughput (NFR-02), CSV
+  import throughput (NFR-03), and Copilot answer latency (NFR-04).
 
 Integration and security tests that need a database are gated on
 `TEST_DATABASE_URL`; without it they skip with a clear reason (so the unit suite
@@ -498,10 +530,32 @@ machine, and a `service` that ties them together and drives the
 
 ## Roadmap
 
-The remaining milestone (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
-full plan and per-milestone exit criteria):
+All 16 planned v1.0 milestones are complete (see
+[ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the full plan and
+per-milestone exit criteria). What's next lives in
+[ARCHITECTURE.md §27](docs/ARCHITECTURE.md) — near-term (Horizon 1): richer
+notification channels (email/Slack), per-user notification preferences
+(FR-NOT-02), and data-drift alerting; further out (Horizon 2+): an
+LLM-layered Copilot, uplift modeling, real-time event ingestion, and a move
+to Kubernetes with a managed Postgres.
 
-- **M16** Hardening, performance, production readiness
+## Operations
+
+- **Backups:** `scripts/backup.sh` / `scripts/restore.sh`, rehearsed
+  procedure and results in
+  [docs/runbooks/backup-restore.md](docs/runbooks/backup-restore.md) (NFR-20).
+- **Demo data:** `scripts/seed_demo_data.py` builds one full demo
+  organization — customers, all 5 event streams, computed features, health
+  scores, segments, a trained + promoted churn model, scored predictions, a
+  trained + promoted CLV model, a revenue-risk snapshot, recommendations,
+  and one campaign carried through to a recorded outcome — through the real
+  application facade.
+- **Production deployment:** `docker-compose.prod.yml` — pinned images,
+  `restart: unless-stopped`, CPU/memory limits, rotated JSON logs
+  (`max-size: 10m`, `max-file: 5`), and no insecure defaults (`JWT_SECRET`
+  and `POSTGRES_PASSWORD` are required, not defaulted). Not yet rehearsed
+  with a real Docker engine in this development environment — see
+  ADR-0017 decision 4.
 
 ---
 

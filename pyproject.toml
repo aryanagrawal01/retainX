@@ -18,7 +18,7 @@ dependencies = [
     "pydantic-settings==2.6.1",
     "structlog==24.4.0",
     "bcrypt==4.2.1",
-    "pyjwt==2.10.1",
+    "pyjwt==2.13.0",
     "email-validator==2.2.0",
     "pandas==2.2.3",
     "numpy==2.2.1",
@@ -64,6 +64,9 @@ ignore = [
 # Harness.__init__ wires one fake service graph per milestone in a single,
 # linear, easy-to-scan constructor; splitting it up would only add indirection.
 "tests/harness.py" = ["PLR0915"]
+# Demo-data generation is inherently a list of tuned probabilities/ranges;
+# naming each one would be noise, not clarity.
+"scripts/seed_demo_data.py" = ["PLR2004", "PLR0915"]
 
 [tool.mypy]
 python_version = "3.12"

@@ -1,0 +1,73 @@
+# Production stack: RetainX app + PostgreSQL 16, hardened relative to the
+# dev compose file (docker-compose.yml) per ARCHITECTURE.md section 19.4:
+# pinned images, restart policies, resource limits, rotated JSON logs, and no
+# insecure defaults (JWT_SECRET has none here -- it must be supplied).
+#
+# Usage:
+#   JWT_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(48))") \
+#   POSTGRES_PASSWORD=<a real secret> \
+#   docker compose -f docker-compose.prod.yml up -d --build
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: retainx
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set for a production deployment}
+      POSTGRES_DB: retainx
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retainx -d retainx"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2g
+        reservations:
+          cpus: "0.5"
+          memory: 512m
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://retainx:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set for a production deployment}@db:5432/retainx
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set for a production deployment -- see .env.example}
+      ENVIRONMENT: prod
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "8501:8501"
+    volumes:
+      # Uploads, error reports, model/report artifacts (ADR-driven
+      # org-partitioned file store) must survive container recreation.
+      - app_data:/app/var
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2g
+        reservations:
+          cpus: "0.5"
+          memory: 512m
+
+volumes:
+  pgdata:
+  app_data:
