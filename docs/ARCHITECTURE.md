@@ -1738,9 +1738,9 @@ Sixteen milestones. Each is independently testable with explicit exit criteria; 
 *Scope:* action catalog with defaults; affinity map; scoring (success prob, expected value, expected net); rules engine (schema, evaluator, default rules, admin UI); ranking; persistence; accept/dismiss; recommendations in customer view.
 *Exit criteria:* ranking math unit-tested on fixtures; every default rule proven effective (block/cap/approval/escalate) in tests; applied rules recorded on recommendations; deterministic evaluation order verified.
 
-**M11 — Campaigns & Closed-Loop Learning**
-*Scope:* campaign lifecycle + approval workflow; cohort builder; member baseline freezing; contact/outcome recording + bulk outcome import; realized ROI computation; action_effectiveness Bayesian updates; retraining-recommended trigger; Campaigns UI.
-*Exit criteria:* **end-to-end closed-loop flow test passes** (recommend → campaign → approve → activate → outcomes → effectiveness update → changed next-run recommendation scores); illegal state transitions rejected; approval RBAC enforced.
+**M11 — Campaigns & Closed-Loop Learning** *(see ADR-0012)*
+*Scope:* campaign lifecycle + approval workflow; cohort builder; member baseline freezing; contact/outcome recording + bulk outcome import; realized ROI computation; action_effectiveness Bayesian updates; outcomes labeled onto `customers.churned_at`/`status` for future retraining (FR-CLL-04); Campaigns UI. The retraining-recommended *notification* itself is deferred to M15, which is where the notification center and its emission points (including "training") are built — M11 guarantees the label exists the moment an outcome is recorded, not that a notification fires.
+*Exit criteria (delivered):* **end-to-end closed-loop flow test passes** (recommend → campaign → approve → activate → outcomes → effectiveness update → changed next-run recommendation scores); illegal state transitions rejected; approval RBAC enforced.
 
 **M12 — ROI Simulator**
 *Scope:* scenario engine with three-band estimates seeded from action effectiveness; save/compare scenarios; convert-to-draft-campaign with provenance; Simulator UI.

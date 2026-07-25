@@ -60,6 +60,9 @@ ignore = [
 # itself; naming each integer boundary would be noise, not clarity.
 "src/retainx/features/segmentation/rfm.py" = ["PLR2004"]
 "src/retainx/features/segmentation/value.py" = ["PLR2004"]
+# Harness.__init__ wires one fake service graph per milestone in a single,
+# linear, easy-to-scan constructor; splitting it up would only add indirection.
+"tests/harness.py" = ["PLR0915"]
 
 [tool.mypy]
 python_version = "3.12"

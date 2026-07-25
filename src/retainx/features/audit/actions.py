@@ -41,6 +41,16 @@ class AuditAction(StrEnum):
     RULE_UPDATED = "rule.updated"
     RULE_TOGGLED = "rule.toggled"
     RULE_DELETED = "rule.deleted"
+
+    CAMPAIGN_CREATED = "campaign.created"
+    CAMPAIGN_SUBMITTED = "campaign.submitted"
+    CAMPAIGN_APPROVED = "campaign.approved"
+    CAMPAIGN_REJECTED = "campaign.rejected"
+    CAMPAIGN_CANCELLED = "campaign.cancelled"
+    CAMPAIGN_ACTIVATED = "campaign.activated"
+    CAMPAIGN_MEMBER_CONTACTED = "campaign_member.contacted"
+    CAMPAIGN_MEMBER_OUTCOME_RECORDED = "campaign_member.outcome_recorded"
+
     SETTINGS_UPDATED = "settings.updated"
 
     PERMISSION_DENIED = "permission.denied"

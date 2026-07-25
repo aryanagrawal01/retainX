@@ -11,7 +11,7 @@ The architecture is fixed up front in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 committed as a reviewable unit.
 
 - **Tech:** Python 3.12, PostgreSQL 16, SQLAlchemy 2.0, Streamlit, pandas, Docker
-- **Tests:** 500+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
+- **Tests:** 950+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
 - **Quality gates:** Black, Ruff, MyPy `--strict`, pytest — all enforced in CI
 
 ---
@@ -46,9 +46,10 @@ committed as a reviewable unit.
 | M8 — Churn scoring & predictions | Load the production model and score customers from their latest compatible feature snapshots (never recomputed); versioned, append-only predictions with probability, predicted class, and risk band; deterministic + idempotent batch scoring; per-customer view and an org-level risk dashboard | ✅ complete |
 | M9 — Root cause, CLV & revenue at risk | Deterministic SHAP-style attribution (exact for LogReg, Saabas path attribution for GBT) mapped to a 6-code business taxonomy, plus a confidence score, stored on every prediction; CLV via a gradient-boosted regressor with an always-available heuristic fallback (retention value = CLV × churn probability); org-wide MRR/ARR at risk with region/product/segment/band breakdowns, trend history, and a dollar-ranked at-risk queue | ✅ complete |
 | M10 — Recommendations & business rules | Reason-code → action affinity map over an org-seeded action catalog; Bayesian-smoothed success probability (regresses to the catalog prior until real outcomes exist); expected-net-value ranking (top 3); declarative business rules (block/cap/require-approval/escalate) evaluated in priority order with every match recorded; accept/dismiss workflow | ✅ complete |
-| M11–M16 | Campaigns, closed-loop learning, ROI simulator, dashboards, copilot, reporting, hardening | planned |
+| M11 — Campaigns & closed-loop learning | Campaign lifecycle (draft → pending approval → approved/rejected → active → completed/cancelled → archived) with cohort resolution and frozen per-member baselines; contact/outcome tracking with realized retention lift, ROI, and cost-per-retained; outcomes update `action_effectiveness` Bayesian rates read by the next recommendation run *and* label the customer for the next model retraining run | ✅ complete |
+| M12–M16 | ROI simulator, dashboards, copilot, reporting, hardening | planned |
 
-Concretely, at the M10 checkpoint you can:
+Concretely, at the M11 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -101,12 +102,30 @@ Concretely, at the M10 checkpoint you can:
   approval/force-escalate guardrails evaluated in priority order, with three
   built-in defaults (cap low-value discounts, escalate Platinum, VIP approval)
   seeded per org and fully editable.
+- Build a campaign (Admin/Campaign Manager) targeting a customer cohort filter
+  with a chosen action, budget, and cost per customer; submit it for approval
+  and have an Admin/Executive approve or reject it (a rejection can be
+  resubmitted without rebuilding the campaign).
+- Activate an approved campaign — the cohort is resolved and enrolled, and
+  each member's churn probability and MRR are frozen as a baseline at that
+  instant, so realized lift is always measured against what they looked like
+  when targeted, not their current state.
+- Track campaign members — mark contacted, mark the action delivered, and
+  record a per-member outcome (retained/churned/excluded), individually or in
+  bulk. A retained/churned outcome updates the action's Bayesian success rate
+  (segmented by value tier and risk band) that the recommendation engine
+  reads on its next run, and a confirmed churn labels the customer
+  (`churned_at`/status) for the next model retraining run — closing the loop
+  from recommendation to campaign to model without a separate labels table.
+- See realized campaign performance — contacted/retained/churned/pending
+  counts, observed vs. expected retention rate and lift, revenue saved, and
+  realized ROI / cost per retained customer.
 
-Campaigns, closed-loop learning, the ROI simulator, and the rest of the
-decision surface are **not built yet** — those are milestones 11–16. The
-platform, security model, data pipeline, feature layer, health engine,
-segmentation, churn/CLV/root-cause/revenue-risk analytics, and now
-recommendations that feed the eventual campaign flow are.
+The ROI simulator, dashboards, copilot, and the rest of the decision surface
+are **not built yet** — those are milestones 12–16. The platform, security
+model, data pipeline, feature layer, health engine, segmentation,
+churn/CLV/root-cause/revenue-risk analytics, recommendations, and now
+campaigns with closed-loop learning are.
 
 ---
 
@@ -435,7 +454,6 @@ machine, and a `service` that ties them together and drives the
 The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M11** Campaigns + closed-loop learning
 - **M12** ROI simulator
 - **M13** Executive/analyst dashboards + customer 360
 - **M14** AI business copilot (grounded, no fabricated numbers)

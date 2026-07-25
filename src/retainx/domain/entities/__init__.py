@@ -12,6 +12,7 @@ from retainx.domain.entities.action import (
 )
 from retainx.domain.entities.analytics import FeatureSnapshot, HealthScore
 from retainx.domain.entities.base import Base, OrgScopedMixin, TimestampMixin
+from retainx.domain.entities.campaign import Campaign, CampaignMember
 from retainx.domain.entities.customer import Customer
 from retainx.domain.entities.events import (
     NpsResponse,
@@ -34,6 +35,8 @@ __all__ = [
     "AuditLog",
     "Base",
     "BusinessRule",
+    "Campaign",
+    "CampaignMember",
     "ChurnPrediction",
     "ClvPrediction",
     "Customer",

@@ -21,6 +21,8 @@ from retainx.domain.entities import (
     ActionEffectiveness,
     AuditLog,
     BusinessRule,
+    Campaign,
+    CampaignMember,
     ChurnPrediction,
     ClvPrediction,
     Customer,
@@ -39,7 +41,13 @@ from retainx.domain.entities import (
     User,
     UserSession,
 )
-from retainx.domain.enums import ModelStatus, ModelType, RecommendationStatus, SegmentScheme
+from retainx.domain.enums import (
+    CampaignStatus,
+    ModelStatus,
+    ModelType,
+    RecommendationStatus,
+    SegmentScheme,
+)
 from retainx.domain.read_models import (
     ClvTrainingSnapshotRow,
     CustomerFilter,
@@ -408,3 +416,41 @@ class ActionEffectivenessRepository(Protocol):
         segment_name: str | None,
         risk_band: str | None,
     ) -> ActionEffectiveness | None: ...
+
+    def record_outcome(
+        self,
+        org_id: UUID,
+        action_id: UUID,
+        segment_scheme: str | None,
+        segment_name: str | None,
+        risk_band: str | None,
+        *,
+        retained: bool,
+        prior_mean: float,
+        now: datetime,
+    ) -> ActionEffectiveness:
+        """Get-or-create the row for this key, increment ``attempts`` (and
+        ``successes`` if retained), and recompute ``success_rate`` from the
+        Bayesian formula (section 16.2). Closes the loop from a campaign
+        outcome back into future recommendation scoring."""
+        ...
+
+
+class CampaignRepository(Protocol):
+    """Retention campaigns and their approval lifecycle (FR-CAM)."""
+
+    def add(self, campaign: Campaign) -> None: ...
+    def get(self, org_id: UUID, campaign_id: UUID) -> Campaign | None: ...
+    def list_page(
+        self, org_id: UUID, page: PageRequest, status: CampaignStatus | None = None
+    ) -> Page[Campaign]: ...
+
+
+class CampaignMemberRepository(Protocol):
+    """Per-customer campaign enrollment with frozen baselines (FR-CAM-04,
+    FR-CLL-01)."""
+
+    def add_batch(self, members: Sequence[CampaignMember]) -> None: ...
+    def get(self, org_id: UUID, member_id: UUID) -> CampaignMember | None: ...
+    def list_for_campaign(self, org_id: UUID, campaign_id: UUID) -> list[CampaignMember]: ...
+    def count_by_outcome(self, org_id: UUID, campaign_id: UUID) -> Mapping[str, int]: ...

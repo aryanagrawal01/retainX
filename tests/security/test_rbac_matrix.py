@@ -19,8 +19,9 @@ from retainx.core.auth_context import AuthContext
 from retainx.core.authz import PERMISSION_MATRIX, Permission
 from retainx.core.exceptions import PermissionDeniedError
 from retainx.core.pagination import PageRequest
-from retainx.domain.entities import ChurnPrediction, FeatureSnapshot, MlModel
+from retainx.domain.entities import ActionCatalog, ChurnPrediction, FeatureSnapshot, MlModel
 from retainx.domain.enums import (
+    ActionCategory,
     CustomerStatus,
     ImportEntityType,
     ModelStatus,
@@ -29,6 +30,7 @@ from retainx.domain.enums import (
     Role,
 )
 from retainx.domain.read_models import CustomerFilter, CustomerUpsert
+from retainx.features.campaigns.schemas import CohortFilterDTO, CreateCampaignRequest
 from retainx.features.churn.schemas import TrainRequest
 from retainx.features.clv.schemas import ClvTrainRequest
 from retainx.features.organization.schemas import InviteUserRequest, UpdateOrgRequest
@@ -399,6 +401,59 @@ def _rule_list(h: Harness, ctx: object) -> object:
     return h.business_rule_service.list_rules(cast(AuthContext, ctx))
 
 
+def _seed_action_catalog(h: Harness, org_id: object) -> None:
+    h.action_catalog.add(
+        ActionCatalog(
+            id=uuid4(),
+            org_id=org_id,  # type: ignore[arg-type]
+            code="email",
+            name="Retention email",
+            category=ActionCategory.TOUCH,
+            default_cost=Decimal("5.00"),
+            default_success_prob=Decimal("0.10000"),
+            parameters_schema={},
+            is_active=True,
+        )
+    )
+
+
+def _campaign_create(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    _seed_action_catalog(h, auth.org_id)
+    return h.campaign_service.create_campaign(
+        auth,
+        CreateCampaignRequest(
+            name="Test campaign",
+            action_code="email",
+            budget=Decimal("1000"),
+            cost_per_customer=Decimal("10"),
+            cohort_filter=CohortFilterDTO(),
+        ),
+    )
+
+
+def _campaign_approve(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    admin = h.ctx_for(h.seed_member(h.orgs.get(auth.org_id), role=Role.ADMIN))  # type: ignore[arg-type]
+    _seed_action_catalog(h, auth.org_id)
+    campaign = h.campaign_service.create_campaign(
+        admin,
+        CreateCampaignRequest(
+            name="Test campaign",
+            action_code="email",
+            budget=Decimal("1000"),
+            cost_per_customer=Decimal("10"),
+            cohort_filter=CohortFilterDTO(),
+        ),
+    )
+    h.campaign_service.submit_for_approval(admin, campaign.id)
+    return h.campaign_service.approve(auth, campaign.id)
+
+
+def _campaign_list(h: Harness, ctx: object) -> object:
+    return h.campaign_service.list_campaigns(cast(AuthContext, ctx), PageRequest())
+
+
 GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
     ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
@@ -445,6 +500,9 @@ GUARDED_CALLS: list[GuardedCall] = [
         _recommendation_get_customer,
     ),
     ("BusinessRuleService.list_rules", Permission.RULE_MANAGE, _rule_list),
+    ("CampaignService.create_campaign", Permission.CAMPAIGN_MANAGE, _campaign_create),
+    ("CampaignService.approve", Permission.CAMPAIGN_APPROVE, _campaign_approve),
+    ("CampaignService.list_campaigns", Permission.CAMPAIGN_VIEW, _campaign_list),
 ]
 
 
@@ -477,6 +535,11 @@ def test_matrix_matches_architecture_document() -> None:
         {Role.ADMIN, Role.ANALYST, Role.CAMPAIGN_MANAGER}
     )
     assert PERMISSION_MATRIX[Permission.RULE_MANAGE] == frozenset({Role.ADMIN})
+    assert PERMISSION_MATRIX[Permission.CAMPAIGN_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.CAMPAIGN_MANAGE] == frozenset(
+        {Role.ADMIN, Role.CAMPAIGN_MANAGER}
+    )
+    assert PERMISSION_MATRIX[Permission.CAMPAIGN_APPROVE] == frozenset({Role.ADMIN, Role.EXECUTIVE})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

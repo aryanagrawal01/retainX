@@ -19,8 +19,15 @@ from retainx.app.facade import AppFacade
 from retainx.core.auth_context import AuthContext
 from retainx.core.exceptions import NotFoundError
 from retainx.core.pagination import PageRequest
-from retainx.domain.entities import ChurnPrediction, ClvPrediction, MlModel, RevenueRiskSnapshot
+from retainx.domain.entities import (
+    ActionCatalog,
+    ChurnPrediction,
+    ClvPrediction,
+    MlModel,
+    RevenueRiskSnapshot,
+)
 from retainx.domain.enums import (
+    ActionCategory,
     ImportEntityType,
     ModelStatus,
     ModelType,
@@ -32,9 +39,11 @@ from retainx.domain.enums import (
 from retainx.domain.read_models import CustomerFilter, CustomerUpsert
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.business_rules.schemas import CreateRuleRequest
+from retainx.features.campaigns.schemas import CohortFilterDTO, CreateCampaignRequest
 from retainx.features.organization.schemas import InviteUserRequest
 from retainx.features.settings.schemas import UpdateHealthSettingsRequest
 from retainx.infrastructure.repositories import (
+    SqlActionCatalogRepository,
     SqlAuditLogRepository,
     SqlChurnPredictionRepository,
     SqlClvPredictionRepository,
@@ -511,6 +520,57 @@ class TestServiceScoping:
         assert app_facade.get_customer_recommendations(ctx_a, customer_b) == []
         with pytest.raises(NotFoundError):
             app_facade.accept_recommendation(ctx_a, recs_b[0].id)
+
+    def test_campaigns_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        with app_container.unit_of_work() as uow:
+            uow.bind_org(ctx_b.org_id)
+            SqlActionCatalogRepository(uow.session).add(
+                ActionCatalog(
+                    id=uuid4(),
+                    org_id=ctx_b.org_id,
+                    code="email",
+                    name="Retention email",
+                    category=ActionCategory.TOUCH,
+                    default_cost=Decimal("5.00"),
+                    default_success_prob=Decimal("0.10000"),
+                    parameters_schema={},
+                    is_active=True,
+                )
+            )
+            uow.commit()
+
+        campaign_b = app_facade.create_campaign(
+            ctx_b,
+            CreateCampaignRequest(
+                name="B-only campaign",
+                objective=None,
+                action_code="email",
+                budget=Decimal("1000"),
+                cost_per_customer=Decimal("10"),
+                cohort_filter=CohortFilterDTO(),
+            ),
+        )
+        app_facade.submit_campaign_for_approval(ctx_b, campaign_b.id)
+        app_facade.approve_campaign(ctx_b, campaign_b.id)
+        activated_b = app_facade.activate_campaign(ctx_b, campaign_b.id)
+        assert activated_b.member_count == 0  # no customers seeded for org B
+
+        # Org A never sees org B's campaign via list, get, members, or performance.
+        campaigns_a = app_facade.list_campaigns(ctx_a, PageRequest())
+        assert all(c.id != campaign_b.id for c in campaigns_a.items)
+        with pytest.raises(NotFoundError):
+            app_facade.get_campaign(ctx_a, campaign_b.id)
+        assert app_facade.list_campaign_members(ctx_a, campaign_b.id) == []
+        with pytest.raises(NotFoundError):
+            app_facade.get_campaign_performance(ctx_a, campaign_b.id)
+        with pytest.raises(NotFoundError):
+            app_facade.approve_campaign(ctx_a, campaign_b.id)
 
 
 class TestTenantGucPlumbing:

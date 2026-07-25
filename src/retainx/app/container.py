@@ -19,6 +19,7 @@ from retainx.domain.interfaces.gateways import FileStore
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.service import AuthService
 from retainx.features.business_rules.service import BusinessRuleService
+from retainx.features.campaigns.service import CampaignService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
 from retainx.features.clv.service import ClvService
@@ -40,6 +41,8 @@ from retainx.infrastructure.repositories import (
     SqlActionEffectivenessRepository,
     SqlAuditLogRepository,
     SqlBusinessRuleRepository,
+    SqlCampaignMemberRepository,
+    SqlCampaignRepository,
     SqlChurnPredictionRepository,
     SqlClvPredictionRepository,
     SqlClvTrainingDataRepository,
@@ -293,6 +296,22 @@ class Container:
             rules=SqlBusinessRuleRepository,
             effectiveness=SqlActionEffectivenessRepository,
             recommendations=SqlRecommendationRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def campaign_service(self) -> CampaignService:
+        return CampaignService(
+            uow_factory=self.unit_of_work,
+            campaigns=SqlCampaignRepository,
+            members=SqlCampaignMemberRepository,
+            customers=SqlCustomerRepository,
+            churn_predictions=SqlChurnPredictionRepository,
+            catalog=SqlActionCatalogRepository,
+            effectiveness=SqlActionEffectivenessRepository,
+            memberships=SqlSegmentMembershipRepository,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,

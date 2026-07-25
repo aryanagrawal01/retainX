@@ -15,6 +15,8 @@ from retainx.app.container import Container
 from retainx.core.auth_context import AuthContext
 from retainx.core.pagination import Page, PageRequest
 from retainx.domain.enums import (
+    CampaignOutcome,
+    CampaignStatus,
     Environment,
     ImportEntityType,
     ModelType,
@@ -36,6 +38,12 @@ from retainx.features.business_rules.schemas import (
     BusinessRuleDTO,
     CreateRuleRequest,
     UpdateRuleRequest,
+)
+from retainx.features.campaigns.schemas import (
+    CampaignDTO,
+    CampaignMemberDTO,
+    CampaignPerformanceDTO,
+    CreateCampaignRequest,
 )
 from retainx.features.churn.schemas import (
     ChurnPredictionDTO,
@@ -396,6 +404,59 @@ class AppFacade:
         self, ctx: AuthContext, customer_id: UUID
     ) -> list[RecommendationDTO]:
         return self._container.recommendation_service.get_customer_recommendations(ctx, customer_id)
+
+    # --- Campaigns (M11) -------------------------------------------------------
+
+    def create_campaign(self, ctx: AuthContext, req: CreateCampaignRequest) -> CampaignDTO:
+        return self._container.campaign_service.create_campaign(ctx, req)
+
+    def submit_campaign_for_approval(self, ctx: AuthContext, campaign_id: UUID) -> CampaignDTO:
+        return self._container.campaign_service.submit_for_approval(ctx, campaign_id)
+
+    def approve_campaign(
+        self, ctx: AuthContext, campaign_id: UUID, note: str | None = None
+    ) -> CampaignDTO:
+        return self._container.campaign_service.approve(ctx, campaign_id, note)
+
+    def reject_campaign(
+        self, ctx: AuthContext, campaign_id: UUID, note: str | None = None
+    ) -> CampaignDTO:
+        return self._container.campaign_service.reject(ctx, campaign_id, note)
+
+    def cancel_campaign(self, ctx: AuthContext, campaign_id: UUID) -> CampaignDTO:
+        return self._container.campaign_service.cancel(ctx, campaign_id)
+
+    def activate_campaign(self, ctx: AuthContext, campaign_id: UUID) -> CampaignDTO:
+        return self._container.campaign_service.activate(ctx, campaign_id)
+
+    def record_campaign_contact(self, ctx: AuthContext, member_id: UUID) -> CampaignMemberDTO:
+        return self._container.campaign_service.record_contact(ctx, member_id)
+
+    def record_campaign_action_delivered(
+        self, ctx: AuthContext, member_id: UUID
+    ) -> CampaignMemberDTO:
+        return self._container.campaign_service.record_action_delivered(ctx, member_id)
+
+    def record_campaign_outcome(
+        self, ctx: AuthContext, member_id: UUID, outcome: CampaignOutcome
+    ) -> CampaignMemberDTO:
+        return self._container.campaign_service.record_outcome(ctx, member_id, outcome)
+
+    def get_campaign(self, ctx: AuthContext, campaign_id: UUID) -> CampaignDTO:
+        return self._container.campaign_service.get_campaign(ctx, campaign_id)
+
+    def list_campaigns(
+        self, ctx: AuthContext, page: PageRequest, status: CampaignStatus | None = None
+    ) -> Page[CampaignDTO]:
+        return self._container.campaign_service.list_campaigns(ctx, page, status)
+
+    def list_campaign_members(self, ctx: AuthContext, campaign_id: UUID) -> list[CampaignMemberDTO]:
+        return self._container.campaign_service.list_members(ctx, campaign_id)
+
+    def get_campaign_performance(
+        self, ctx: AuthContext, campaign_id: UUID
+    ) -> CampaignPerformanceDTO:
+        return self._container.campaign_service.get_performance(ctx, campaign_id)
 
     # --- Settings ------------------------------------------------------------
 

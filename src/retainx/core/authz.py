@@ -44,6 +44,9 @@ class Permission(StrEnum):
     RECOMMENDATION_VIEW = "recommendation.view"  # view recommendations (all roles)
     RECOMMENDATION_RUN = "recommendation.run"  # generate/accept/dismiss recommendations
     RULE_MANAGE = "rule.manage"  # view/create/edit/toggle/delete business rules
+    CAMPAIGN_VIEW = "campaign.view"  # view campaigns / performance (all roles)
+    CAMPAIGN_MANAGE = "campaign.manage"  # create/edit/activate campaigns, record outcomes
+    CAMPAIGN_APPROVE = "campaign.approve"  # approve/reject a submitted campaign
     SETTINGS_VIEW = "settings.view"  # view org settings (all roles)
     SETTINGS_MANAGE = "settings.manage"  # edit org settings
 
@@ -86,6 +89,13 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     # Section 17.3: "Manage org, users, settings, rules" -> Admin only, both
     # to view and to edit — rules are not surfaced to any other role.
     Permission.RULE_MANAGE: frozenset({Role.ADMIN}),
+    # Section 17.3: "Create/edit campaigns, record outcomes" -> Admin, Campaign
+    # Manager. "Approve campaigns" -> Admin, Executive (a different pair —
+    # the approver is deliberately not the same role that builds the
+    # campaign, UC-09). Dashboards visible to all.
+    Permission.CAMPAIGN_VIEW: _ALL_ROLES,
+    Permission.CAMPAIGN_MANAGE: frozenset({Role.ADMIN, Role.CAMPAIGN_MANAGER}),
+    Permission.CAMPAIGN_APPROVE: frozenset({Role.ADMIN, Role.EXECUTIVE}),
     Permission.SETTINGS_VIEW: _ALL_ROLES,
     # Section 17.3: "Manage org, users, settings, rules" -> Admin.
     Permission.SETTINGS_MANAGE: frozenset({Role.ADMIN}),

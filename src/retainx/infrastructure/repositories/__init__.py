@@ -6,6 +6,10 @@ from retainx.infrastructure.repositories.action import (
     SqlBusinessRuleRepository,
     SqlRecommendationRepository,
 )
+from retainx.infrastructure.repositories.campaigns import (
+    SqlCampaignMemberRepository,
+    SqlCampaignRepository,
+)
 from retainx.infrastructure.repositories.clv import (
     SqlClvPredictionRepository,
     SqlClvTrainingDataRepository,
@@ -45,6 +49,8 @@ __all__ = [
     "SqlActionEffectivenessRepository",
     "SqlAuditLogRepository",
     "SqlBusinessRuleRepository",
+    "SqlCampaignMemberRepository",
+    "SqlCampaignRepository",
     "SqlChurnPredictionRepository",
     "SqlClvPredictionRepository",
     "SqlClvTrainingDataRepository",

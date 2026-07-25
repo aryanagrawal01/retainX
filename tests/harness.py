@@ -16,6 +16,7 @@ from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.auth.service import AuthService
 from retainx.features.business_rules.service import BusinessRuleService
+from retainx.features.campaigns.service import CampaignService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
 from retainx.features.clv.service import ClvService
@@ -45,6 +46,7 @@ from tests.fakes_action import (
     InMemoryBusinessRuleRepository,
     InMemoryRecommendationRepository,
 )
+from tests.fakes_campaigns import InMemoryCampaignMemberRepository, InMemoryCampaignRepository
 from tests.fakes_churn import (
     InMemoryChurnPredictionRepository,
     InMemoryMlModelRepository,
@@ -275,6 +277,23 @@ class Harness:
             rules=lambda _s: self.business_rules,
             effectiveness=lambda _s: self.action_effectiveness,
             recommendations=lambda _s: self.recommendations,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+        # M11 campaigns / closed-loop graph.
+        self.campaigns = InMemoryCampaignRepository()
+        self.campaign_members = InMemoryCampaignMemberRepository()
+        self.campaign_service = CampaignService(
+            uow_factory=self.uow_factory,
+            campaigns=lambda _s: self.campaigns,
+            members=lambda _s: self.campaign_members,
+            customers=lambda _s: self.customers,
+            churn_predictions=lambda _s: self.churn_predictions,
+            catalog=lambda _s: self.action_catalog,
+            effectiveness=lambda _s: self.action_effectiveness,
+            memberships=lambda _s: self.segment_memberships,
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,

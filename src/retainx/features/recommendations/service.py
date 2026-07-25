@@ -49,6 +49,7 @@ from retainx.features.recommendations.defaults import ensure_default_actions
 from retainx.features.recommendations.schemas import RecommendationDTO, RecommendationRunDTO
 from retainx.features.recommendations.scoring import bayesian_success_rate, expected_net_value
 from retainx.features.root_cause.taxonomy import REASON_LABELS
+from retainx.features.segmentation.lookup import customer_value_tier
 
 CatalogRepoFactory = Callable[[Session], ActionCatalogRepository]
 RuleRepoFactory = Callable[[Session], BusinessRuleRepository]
@@ -245,7 +246,7 @@ class RecommendationService:
         if not candidate_codes:
             return []
 
-        value_tier = _value_tier(self._memberships(session), org_id, prediction.customer_id)
+        value_tier = customer_value_tier(self._memberships(session), org_id, prediction.customer_id)
         clv = self._clv_predictions(session).latest_for_customer(org_id, prediction.customer_id)
         retention_value = clv.retention_value if clv is not None else Decimal("0")
 
@@ -302,15 +303,6 @@ class RecommendationService:
             )
             pairs.append((recommendation, action))
         return pairs
-
-
-def _value_tier(
-    memberships: SegmentMembershipRepository, org_id: UUID, customer_id: UUID
-) -> str | None:
-    for segment in memberships.segments_for_customer(org_id, customer_id):
-        if segment.scheme is SegmentScheme.VALUE:
-            return segment.name
-    return None
 
 
 def _rule_defs(rules: Sequence[BusinessRule]) -> list[RuleDef]:

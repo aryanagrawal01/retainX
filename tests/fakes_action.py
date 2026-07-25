@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from retainx.domain.entities import ActionCatalog, ActionEffectiveness, BusinessRule, Recommendation
 from retainx.domain.enums import RecommendationStatus
+from retainx.features.recommendations.scoring import bayesian_success_rate
 
 
 class InMemoryActionCatalogRepository:
@@ -150,3 +153,39 @@ class InMemoryActionEffectivenessRepository:
             ),
             None,
         )
+
+    def record_outcome(
+        self,
+        org_id: UUID,
+        action_id: UUID,
+        segment_scheme: str | None,
+        segment_name: str | None,
+        risk_band: str | None,
+        *,
+        retained: bool,
+        prior_mean: float,
+        now: datetime,
+    ) -> ActionEffectiveness:
+        row = self.get(org_id, action_id, segment_scheme, segment_name, risk_band)
+        if row is None:
+            row = ActionEffectiveness(
+                id=uuid4(),
+                org_id=org_id,
+                action_id=action_id,
+                segment_scheme=segment_scheme,
+                segment_name=segment_name,
+                risk_band=risk_band,
+                attempts=0,
+                successes=0,
+                success_rate=None,
+                last_updated_at=now,
+            )
+            self.rows.append(row)
+        row.attempts += 1
+        if retained:
+            row.successes += 1
+        row.success_rate = Decimal(
+            str(round(bayesian_success_rate(row.attempts, row.successes, prior_mean), 5))
+        )
+        row.last_updated_at = now
+        return row

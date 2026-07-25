@@ -233,3 +233,27 @@ class RecommendationStatus(StrEnum):
     ACCEPTED = "accepted"
     DISMISSED = "dismissed"
     SUPERSEDED = "superseded"
+
+
+class CampaignStatus(StrEnum):
+    """Campaign lifecycle (FR-CAM-02). Persisted in the ``campaigns.status``
+    CHECK constraint; transitions enforced by ``campaigns/lifecycle.py``."""
+
+    DRAFT = "draft"
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    ARCHIVED = "archived"
+
+
+class CampaignOutcome(StrEnum):
+    """A campaign member's closed-loop outcome (FR-CLL-01). Persisted in the
+    ``campaign_members.outcome`` CHECK constraint."""
+
+    PENDING = "pending"
+    RETAINED = "retained"
+    CHURNED = "churned"
+    EXCLUDED = "excluded"

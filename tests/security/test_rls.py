@@ -29,6 +29,8 @@ from retainx.core.pagination import PageRequest
 from retainx.domain.entities import (
     ActionCatalog,
     BusinessRule,
+    Campaign,
+    CampaignMember,
     ChurnPrediction,
     ClvPrediction,
     Customer,
@@ -38,6 +40,8 @@ from retainx.domain.entities import (
 )
 from retainx.domain.enums import (
     ActionCategory,
+    CampaignOutcome,
+    CampaignStatus,
     CustomerStatus,
     ModelStatus,
     ModelType,
@@ -52,6 +56,8 @@ from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork
 from retainx.infrastructure.repositories import (
     SqlActionCatalogRepository,
     SqlBusinessRuleRepository,
+    SqlCampaignMemberRepository,
+    SqlCampaignRepository,
     SqlChurnPredictionRepository,
     SqlClvPredictionRepository,
     SqlCustomerRepository,
@@ -89,6 +95,8 @@ _RLS_TABLES = (
     "business_rules",
     "recommendations",
     "action_effectiveness",
+    "campaigns",
+    "campaign_members",
 )
 
 
@@ -585,3 +593,101 @@ def test_revenue_risk_snapshots_rls_scopes_to_bound_org(
     assert count_snapshots(None) == 0  # no GUC -> fail closed
     assert count_snapshots(org_a) == 1  # bound to owner
     assert count_snapshots(org_b) == 0  # bound to a different org
+
+
+def _seed_campaign(container: Container, org_id: UUID) -> tuple[UUID, UUID]:
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        action = ActionCatalog(
+            id=uuid4(),
+            org_id=org_id,
+            code="email",
+            name="Retention email",
+            category=ActionCategory.TOUCH,
+            default_cost=Decimal("5.00"),
+            default_success_prob=Decimal("0.10000"),
+            parameters_schema={},
+            is_active=True,
+        )
+        SqlActionCatalogRepository(uow.session).add(action)
+        owner = SqlUserRepository(uow.session).list_page(org_id, PageRequest()).items[0]
+        campaign = Campaign(
+            id=uuid4(),
+            org_id=org_id,
+            name="Win-back",
+            objective=None,
+            action_id=action.id,
+            action_params={},
+            cohort_filter={},
+            budget=Decimal("1000.00"),
+            cost_per_customer=Decimal("10.00"),
+            status=CampaignStatus.DRAFT,
+            owner_id=owner.id,
+        )
+        SqlCampaignRepository(uow.session).add(campaign)
+        uow.commit()
+        return campaign.id, action.id
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_campaigns_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_campaign(app_container, org_a)
+
+    def count_campaigns(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM campaigns")
+            ).scalar_one()
+
+    assert count_campaigns(None) == 0
+    assert count_campaigns(org_a) == 1
+    assert count_campaigns(org_b) == 0
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_campaign_members_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    campaign_id, _ = _seed_campaign(app_container, org_a)
+    with app_container.unit_of_work() as uow:
+        uow.bind_org(org_a)
+        SqlCustomerRepository(uow.session).upsert_batch(
+            org_a, [CustomerUpsert(external_customer_id="C1", name="Acme", mrr=Decimal("100"))]
+        )
+        uow.session.flush()  # sessions are not autoflushed (session.py)
+        customer = SqlCustomerRepository(uow.session).get_by_external_id(org_a, "C1")
+        assert customer is not None
+        SqlCampaignMemberRepository(uow.session).add_batch(
+            [
+                CampaignMember(
+                    id=uuid4(),
+                    org_id=org_a,
+                    campaign_id=campaign_id,
+                    customer_id=customer.id,
+                    baseline_churn_prob=Decimal("0.30000"),
+                    baseline_mrr=Decimal("100.00"),
+                    outcome=CampaignOutcome.PENDING,
+                )
+            ]
+        )
+        uow.commit()
+
+    def count_members(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM campaign_members")
+            ).scalar_one()
+
+    assert count_members(None) == 0
+    assert count_members(org_a) == 1
+    assert count_members(org_b) == 0
