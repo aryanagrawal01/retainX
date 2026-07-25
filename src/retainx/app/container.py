@@ -28,8 +28,11 @@ from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
 from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
+from retainx.features.metrics.service import MetricsService, MetricsWriter
+from retainx.features.notifications.service import NotificationService, NotificationWriter
 from retainx.features.organization.service import OrganizationService
 from retainx.features.recommendations.service import RecommendationService
+from retainx.features.reports.service import ReportService
 from retainx.features.revenue_risk.service import RevenueRiskService
 from retainx.features.roi.service import RoiSimulatorService
 from retainx.features.root_cause.service import RootCauseService
@@ -57,10 +60,13 @@ from retainx.infrastructure.repositories import (
     SqlHealthScoreRepository,
     SqlImportJobRepository,
     SqlInvitationRepository,
+    SqlMetricEventRepository,
     SqlMlModelRepository,
+    SqlNotificationRepository,
     SqlOrganizationRepository,
     SqlOrgSettingsRepository,
     SqlRecommendationRepository,
+    SqlReportRepository,
     SqlRevenueRiskSnapshotRepository,
     SqlRoiScenarioRepository,
     SqlSegmentMembershipRepository,
@@ -104,6 +110,14 @@ class Container:
     @cached_property
     def guard(self) -> AccessGuard:
         return AccessGuard(denial_recorder=self.audit_writer.denial_recorder())
+
+    @cached_property
+    def notification_writer(self) -> NotificationWriter:
+        return NotificationWriter()
+
+    @cached_property
+    def metrics_writer(self) -> MetricsWriter:
+        return MetricsWriter()
 
     @cached_property
     def file_store(self) -> FileStore:
@@ -154,6 +168,10 @@ class Container:
             customers=SqlCustomerRepository,
             events=SqlEventRepository,
             file_store=self.file_store,
+            notifications=SqlNotificationRepository,
+            notifier=self.notification_writer,
+            metric_events=SqlMetricEventRepository,
+            metrics=self.metrics_writer,
             audit=self.audit_writer,
             guard=self.guard,
             settings=self.settings,
@@ -230,6 +248,9 @@ class Container:
             training_data=SqlTrainingDataRepository,
             models=SqlMlModelRepository,
             file_store=self.file_store,
+            users=SqlUserRepository,
+            notifications=SqlNotificationRepository,
+            notifier=self.notification_writer,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,
@@ -244,6 +265,8 @@ class Container:
             snapshots=SqlFeatureSnapshotRepository,
             customers=SqlCustomerRepository,
             file_store=self.file_store,
+            metric_events=SqlMetricEventRepository,
+            metrics=self.metrics_writer,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,
@@ -282,6 +305,9 @@ class Container:
             customers=SqlCustomerRepository,
             memberships=SqlSegmentMembershipRepository,
             snapshots=SqlRevenueRiskSnapshotRepository,
+            users=SqlUserRepository,
+            notifications=SqlNotificationRepository,
+            notifier=self.notification_writer,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,
@@ -308,6 +334,8 @@ class Container:
             rules=SqlBusinessRuleRepository,
             effectiveness=SqlActionEffectivenessRepository,
             recommendations=SqlRecommendationRepository,
+            metric_events=SqlMetricEventRepository,
+            metrics=self.metrics_writer,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,
@@ -324,6 +352,9 @@ class Container:
             catalog=SqlActionCatalogRepository,
             effectiveness=SqlActionEffectivenessRepository,
             memberships=SqlSegmentMembershipRepository,
+            users=SqlUserRepository,
+            notifications=SqlNotificationRepository,
+            notifier=self.notification_writer,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,
@@ -347,6 +378,7 @@ class Container:
     @cached_property
     def copilot_service(self) -> CopilotService:
         return CopilotService(
+            uow_factory=self.unit_of_work,
             revenue_risk=self.revenue_risk_service,
             root_cause=self.root_cause_service,
             segmentation=self.segmentation_service,
@@ -354,7 +386,45 @@ class Container:
             health=self.health_service,
             clv=self.clv_service,
             churn=self.churn_scoring_service,
+            metric_events=SqlMetricEventRepository,
+            metrics=self.metrics_writer,
             guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def report_service(self) -> ReportService:
+        return ReportService(
+            uow_factory=self.unit_of_work,
+            reports=SqlReportRepository,
+            file_store=self.file_store,
+            organization=self.organization_service,
+            revenue_risk=self.revenue_risk_service,
+            health=self.health_service,
+            root_cause=self.root_cause_service,
+            campaigns=self.campaign_service,
+            customers=self.customer_service,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def notification_service(self) -> NotificationService:
+        return NotificationService(
+            uow_factory=self.unit_of_work,
+            notifications=SqlNotificationRepository,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def metrics_service(self) -> MetricsService:
+        return MetricsService(
+            uow_factory=self.unit_of_work,
+            events=SqlMetricEventRepository,
+            guard=self.guard,
+            clock=self.clock,
         )
 
     def shutdown(self) -> None:

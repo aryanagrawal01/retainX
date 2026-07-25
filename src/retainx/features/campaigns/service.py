@@ -26,7 +26,14 @@ from retainx.core.exceptions import NotFoundError
 from retainx.core.pagination import Page, PageRequest
 from retainx.core.time import Clock
 from retainx.domain.entities import ActionCatalog, Campaign, CampaignMember, Customer
-from retainx.domain.enums import CampaignOutcome, CampaignStatus, CustomerStatus, SegmentScheme
+from retainx.domain.enums import (
+    CampaignOutcome,
+    CampaignStatus,
+    CustomerStatus,
+    NotificationType,
+    Role,
+    SegmentScheme,
+)
 from retainx.domain.interfaces.repositories import (
     ActionCatalogRepository,
     ActionEffectivenessRepository,
@@ -35,6 +42,7 @@ from retainx.domain.interfaces.repositories import (
     ChurnPredictionRepository,
     CustomerRepository,
     SegmentMembershipRepository,
+    UserRepository,
 )
 from retainx.domain.interfaces.uow import UnitOfWorkFactory
 from retainx.domain.read_models import CustomerFilter
@@ -50,6 +58,11 @@ from retainx.features.campaigns.schemas import (
 )
 from retainx.features.churn.scoring import risk_band
 from retainx.features.customers.cohort import resolve_cohort
+from retainx.features.notifications.service import (
+    NotificationRepoFactory,
+    NotificationWriter,
+    recipients_with_roles,
+)
 from retainx.features.segmentation.lookup import customer_value_tier
 
 CampaignRepoFactory = Callable[[Session], CampaignRepository]
@@ -60,6 +73,9 @@ ChurnPredictionRepoFactory = Callable[[Session], ChurnPredictionRepository]
 CatalogRepoFactory = Callable[[Session], ActionCatalogRepository]
 EffectivenessRepoFactory = Callable[[Session], ActionEffectivenessRepository]
 MembershipRepoFactory = Callable[[Session], SegmentMembershipRepository]
+UserRepoFactory = Callable[[Session], UserRepository]
+
+_APPROVER_ROLES = (Role.ADMIN, Role.EXECUTIVE)
 
 
 class CampaignService:
@@ -73,6 +89,9 @@ class CampaignService:
         catalog: CatalogRepoFactory,
         effectiveness: EffectivenessRepoFactory,
         memberships: MembershipRepoFactory,
+        users: UserRepoFactory,
+        notifications: NotificationRepoFactory,
+        notifier: NotificationWriter,
         audit: AuditWriter,
         guard: AccessGuard,
         clock: Clock,
@@ -85,6 +104,9 @@ class CampaignService:
         self._catalog = catalog
         self._effectiveness = effectiveness
         self._memberships = memberships
+        self._users = users
+        self._notifications = notifications
+        self._notifier = notifier
         self._audit = audit
         self._guard = guard
         self._clock = clock
@@ -419,6 +441,21 @@ class CampaignService:
                 entity_id=campaign.id,
                 detail={"status": target.value},
             )
+            if target is CampaignStatus.PENDING_APPROVAL:
+                for recipient_id in recipients_with_roles(
+                    self._users(uow.session), ctx.org_id, _APPROVER_ROLES
+                ):
+                    self._notifier.emit_in(
+                        uow.session,
+                        self._notifications,
+                        org_id=ctx.org_id,
+                        user_id=recipient_id,
+                        notif_type=NotificationType.CAMPAIGN_APPROVAL_PENDING,
+                        title=f"Campaign '{campaign.name}' awaiting approval",
+                        body=f"Budget ${campaign.budget:,.2f}.",
+                        link_entity_type="campaign",
+                        link_entity_id=campaign.id,
+                    )
             action = self._catalog(uow.session).get(ctx.org_id, campaign.action_id)
             assert action is not None
             member_count = len(

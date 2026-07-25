@@ -28,7 +28,9 @@ from retainx.infrastructure.repositories import (
     SqlCustomerRepository,
     SqlFeatureSnapshotRepository,
     SqlMlModelRepository,
+    SqlNotificationRepository,
     SqlTrainingDataRepository,
+    SqlUserRepository,
 )
 from tests.factories import KNOWN_PASSWORD, unique_email, unique_org_name
 
@@ -118,6 +120,9 @@ def _train_and_promote(container: Container, ctx: AuthContext) -> None:
         training_data=SqlTrainingDataRepository,
         models=SqlMlModelRepository,
         file_store=container.file_store,
+        users=SqlUserRepository,
+        notifications=SqlNotificationRepository,
+        notifier=container.notification_writer,
         audit=container.audit_writer,
         guard=container.guard,
         clock=container.clock,

@@ -31,10 +31,13 @@ from retainx.domain.entities import (
     HealthScore,
     ImportJob,
     Invitation,
+    MetricEvent,
     MlModel,
+    Notification,
     Organization,
     OrgSettings,
     Recommendation,
+    Report,
     RevenueRiskSnapshot,
     RoiScenario,
     Segment,
@@ -109,6 +112,44 @@ class AuditLogRepository(Protocol):
     def list_page(
         self, org_id: UUID, page: PageRequest, action: str | None = None
     ) -> Page[AuditLog]: ...
+
+
+class NotificationRepository(Protocol):
+    """One user's in-app notification feed (FR-NOT-01)."""
+
+    def add(self, notification: Notification) -> None: ...
+    def list_for_user(
+        self, org_id: UUID, user_id: UUID, page: PageRequest, *, unread_only: bool = False
+    ) -> Page[Notification]: ...
+    def mark_read(
+        self, org_id: UUID, user_id: UUID, notification_ids: Sequence[UUID], now: datetime
+    ) -> int:
+        """Mark the given notifications read; returns the count actually
+        updated (ignores ids not owned by this user/org)."""
+        ...
+
+    def unread_count(self, org_id: UUID, user_id: UUID) -> int: ...
+
+
+class ReportRepository(Protocol):
+    """Generated PDF reports, stored and listed in the report library
+    (FR-REP-01/02/03)."""
+
+    def add(self, report: Report) -> None: ...
+    def get(self, org_id: UUID, report_id: UUID) -> Report | None: ...
+    def list_page(self, org_id: UUID, page: PageRequest) -> Page[Report]: ...
+
+
+class MetricEventRepository(Protocol):
+    """Append-only operational events for the admin System Health panel
+    (section 24)."""
+
+    def add(self, event: MetricEvent) -> None: ...
+    def summary_since(self, org_id: UUID, since: datetime) -> dict[str, tuple[int, float]]:
+        """``{metric_name: (count, sum_of_values)}`` for every metric with at
+        least one event in the window — the raw material the panel's
+        counters and averages are computed from."""
+        ...
 
 
 class CustomerRepository(Protocol):

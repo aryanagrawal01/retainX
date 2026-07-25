@@ -31,6 +31,7 @@ from retainx.domain.interfaces.repositories import (
     ChurnPredictionRepository,
     ClvPredictionRepository,
     CustomerRepository,
+    MetricEventRepository,
     RecommendationRepository,
     SegmentMembershipRepository,
 )
@@ -44,6 +45,8 @@ from retainx.features.business_rules.evaluator import (
     RuleDef,
     evaluate,
 )
+from retainx.features.metrics.names import MetricName
+from retainx.features.metrics.service import MetricsWriter
 from retainx.features.recommendations.affinity import candidate_action_codes
 from retainx.features.recommendations.defaults import ensure_default_actions
 from retainx.features.recommendations.schemas import RecommendationDTO, RecommendationRunDTO
@@ -58,6 +61,7 @@ RecommendationRepoFactory = Callable[[Session], RecommendationRepository]
 ChurnPredictionRepoFactory = Callable[[Session], ChurnPredictionRepository]
 ClvPredictionRepoFactory = Callable[[Session], ClvPredictionRepository]
 CustomerRepoFactory = Callable[[Session], CustomerRepository]
+MetricEventRepoFactory = Callable[[Session], MetricEventRepository]
 MembershipRepoFactory = Callable[[Session], SegmentMembershipRepository]
 
 TOP_N = 3
@@ -79,6 +83,8 @@ class RecommendationService:
         rules: RuleRepoFactory,
         effectiveness: EffectivenessRepoFactory,
         recommendations: RecommendationRepoFactory,
+        metric_events: MetricEventRepoFactory,
+        metrics: MetricsWriter,
         audit: AuditWriter,
         guard: AccessGuard,
         clock: Clock,
@@ -92,6 +98,8 @@ class RecommendationService:
         self._rules = rules
         self._effectiveness = effectiveness
         self._recommendations = recommendations
+        self._metric_events = metric_events
+        self._metrics = metrics
         self._audit = audit
         self._guard = guard
         self._clock = clock
@@ -271,6 +279,13 @@ class RecommendationService:
             )
             result = evaluate(rule_defs, candidate)
             if result.blocked:
+                self._metrics.record_in(
+                    session,
+                    self._metric_events,
+                    org_id=org_id,
+                    metric=MetricName.RULE_BLOCK,
+                    now=now,
+                )
                 continue
             expected_net = expected_net_value(retention_value, success_prob, action.default_cost)
             scored.append((expected_net, success_prob, action, candidate, result.applied))

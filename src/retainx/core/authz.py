@@ -49,6 +49,10 @@ class Permission(StrEnum):
     CAMPAIGN_APPROVE = "campaign.approve"  # approve/reject a submitted campaign
     ROI_SIMULATE = "roi.simulate"  # run/save/compare scenarios, convert to campaign
     COPILOT_ASK = "copilot.ask"  # ask the AI business copilot a question (all roles)
+    NOTIFICATION_VIEW = "notification.view"  # view/mark-read your own notifications (all roles)
+    REPORT_VIEW = "report.view"  # view/download reports (all roles)
+    REPORT_GENERATE = "report.generate"  # generate a new report
+    SYSTEM_HEALTH_VIEW = "system_health.view"  # admin System Health / metrics panel
     SETTINGS_VIEW = "settings.view"  # view org settings (all roles)
     SETTINGS_MANAGE = "settings.manage"  # edit org settings
 
@@ -105,6 +109,18 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     ),
     # Section 17.3: "Copilot" -> every role, including Read-only (UC-13).
     Permission.COPILOT_ASK: _ALL_ROLES,
+    # Notifications are each user's own inbox; visible to everyone, same as
+    # the "view dashboards" row.
+    Permission.NOTIFICATION_VIEW: _ALL_ROLES,
+    # Section 17.3: "View dashboards / customer 360 / reports" -> all roles;
+    # "Generate reports" -> Admin, Executive, Analyst, Campaign Mgr (not
+    # Read-only).
+    Permission.REPORT_VIEW: _ALL_ROLES,
+    Permission.REPORT_GENERATE: frozenset(
+        {Role.ADMIN, Role.EXECUTIVE, Role.ANALYST, Role.CAMPAIGN_MANAGER}
+    ),
+    # Operational/ops data, same tier as audit logs -> Admin only.
+    Permission.SYSTEM_HEALTH_VIEW: frozenset({Role.ADMIN}),
     Permission.SETTINGS_VIEW: _ALL_ROLES,
     # Section 17.3: "Manage org, users, settings, rules" -> Admin.
     Permission.SETTINGS_MANAGE: frozenset({Role.ADMIN}),

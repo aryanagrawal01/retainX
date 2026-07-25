@@ -469,6 +469,27 @@ def _copilot_list_supported(h: Harness, ctx: object) -> object:
     return h.copilot_service.list_supported_questions(cast(AuthContext, ctx))
 
 
+def _notification_list(h: Harness, ctx: object) -> object:
+    return h.notification_service.list_notifications(cast(AuthContext, ctx), PageRequest())
+
+
+def _report_generate(h: Harness, ctx: object) -> object:
+    from retainx.domain.enums import ReportType
+    from retainx.features.reports.schemas import GenerateReportRequest
+
+    return h.report_service.generate_report(
+        cast(AuthContext, ctx), GenerateReportRequest(report_type=ReportType.EXECUTIVE)
+    )
+
+
+def _report_list(h: Harness, ctx: object) -> object:
+    return h.report_service.list_reports(cast(AuthContext, ctx), PageRequest())
+
+
+def _system_health_view(h: Harness, ctx: object) -> object:
+    return h.metrics_service.get_system_health(cast(AuthContext, ctx))
+
+
 def _roi_simulate(h: Harness, ctx: object) -> object:
     auth = cast(AuthContext, ctx)
     _seed_action_catalog(h, auth.org_id)
@@ -539,6 +560,10 @@ GUARDED_CALLS: list[GuardedCall] = [
         Permission.COPILOT_ASK,
         _copilot_list_supported,
     ),
+    ("NotificationService.list_notifications", Permission.NOTIFICATION_VIEW, _notification_list),
+    ("ReportService.generate_report", Permission.REPORT_GENERATE, _report_generate),
+    ("ReportService.list_reports", Permission.REPORT_VIEW, _report_list),
+    ("MetricsService.get_system_health", Permission.SYSTEM_HEALTH_VIEW, _system_health_view),
 ]
 
 
@@ -580,6 +605,12 @@ def test_matrix_matches_architecture_document() -> None:
         {Role.ADMIN, Role.EXECUTIVE, Role.ANALYST, Role.CAMPAIGN_MANAGER}
     )
     assert PERMISSION_MATRIX[Permission.COPILOT_ASK] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.NOTIFICATION_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.REPORT_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.REPORT_GENERATE] == frozenset(
+        {Role.ADMIN, Role.EXECUTIVE, Role.ANALYST, Role.CAMPAIGN_MANAGER}
+    )
+    assert PERMISSION_MATRIX[Permission.SYSTEM_HEALTH_VIEW] == frozenset({Role.ADMIN})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

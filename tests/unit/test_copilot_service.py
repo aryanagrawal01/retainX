@@ -282,3 +282,38 @@ def test_copilot_ask_is_not_gated_more_tightly_than_the_matrix(harness: Harness)
     with pytest.raises(CopilotCannotAnswerError):
         harness.copilot_service.ask(readonly_ctx, "How much revenue is at risk?")
     assert not harness.audit_repo.has_action(org.id, "permission.denied")
+
+
+class TestMetrics:
+    """ARCHITECTURE.md section 24: the Copilot answer/cannot-answer ratio
+    is one of the System Health panel's counters."""
+
+    def test_answered_question_records_copilot_answered(
+        self, harness: Harness, analyst_ctx
+    ) -> None:  # noqa: ANN001
+        admin_ctx = harness.ctx_for(
+            harness.seed_member(harness.orgs.get(analyst_ctx.org_id), role=Role.ADMIN)
+        )
+        _seed_customer_with_prediction(harness, analyst_ctx.org_id, "C1")
+
+        harness.copilot_service.ask(analyst_ctx, "What's driving churn?")
+
+        health = harness.metrics_service.get_system_health(admin_ctx)
+        by_name = {c.metric_name: c for c in health.counters}
+        assert by_name["copilot_answered"].count == 1
+        assert "copilot_cannot_answer" not in by_name
+
+    def test_cannot_answer_records_copilot_cannot_answer(
+        self, harness: Harness, analyst_ctx
+    ) -> None:  # noqa: ANN001
+        admin_ctx = harness.ctx_for(
+            harness.seed_member(harness.orgs.get(analyst_ctx.org_id), role=Role.ADMIN)
+        )
+
+        with pytest.raises(CopilotCannotAnswerError):
+            harness.copilot_service.ask(analyst_ctx, "What's the weather today?")
+
+        health = harness.metrics_service.get_system_health(admin_ctx)
+        by_name = {c.metric_name: c for c in health.counters}
+        assert by_name["copilot_cannot_answer"].count == 1
+        assert "copilot_answered" not in by_name

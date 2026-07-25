@@ -89,6 +89,24 @@ class TestTraining:
         assert harness.audit_repo.has_action(analyst_ctx.org_id, "model.trained")
         assert any("/models/" in path for _org, path in harness.file_store.files)
 
+    def test_training_notifies_admins_and_analysts(
+        self, harness: Harness, analyst_ctx
+    ) -> None:  # noqa: ANN001
+        """FR-NOT-01: a completed training run notifies Admin/Analyst (the
+        personas who act on it), not Campaign Manager/Executive/Read-only."""
+        org = harness.orgs.get(analyst_ctx.org_id)
+        admin = harness.seed_member(org, role=Role.ADMIN)
+        campaign_manager = harness.seed_member(org, role=Role.CAMPAIGN_MANAGER)
+        _seed_labeled(harness, analyst_ctx.org_id)
+
+        harness.churn_service.train_model(analyst_ctx, TrainRequest())
+
+        admin_ctx = harness.ctx_for(admin)
+        cm_ctx = harness.ctx_for(campaign_manager)
+        assert harness.notification_service.unread_count(admin_ctx) == 1
+        assert harness.notification_service.unread_count(analyst_ctx) == 1
+        assert harness.notification_service.unread_count(cm_ctx) == 0
+
     def test_clear_signal_passes_quality_gate(
         self, harness: Harness, analyst_ctx
     ) -> None:  # noqa: ANN001

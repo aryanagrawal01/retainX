@@ -121,6 +121,11 @@ class TestGeneration:
         assert "education_campaign" not in [r.action_code for r in recs]
         assert recs[0].action_code == "free_trial"  # next-cheapest survives
 
+        # ARCHITECTURE.md section 24: every rule block is a counted metric.
+        health = harness.metrics_service.get_system_health(admin_ctx)
+        by_name = {c.metric_name: c for c in health.counters}
+        assert by_name["rule_block"].count == 1
+
     def test_generate_batch_covers_every_predicted_customer(
         self, harness: Harness, analyst_ctx
     ) -> None:  # noqa: ANN001

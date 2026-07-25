@@ -13,6 +13,7 @@ and RBAC); the two together realize the architecture's ChurnService surface.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
@@ -35,6 +36,7 @@ from retainx.domain.interfaces.repositories import (
     ChurnPredictionRepository,
     CustomerRepository,
     FeatureSnapshotRepository,
+    MetricEventRepository,
     MlModelRepository,
 )
 from retainx.domain.interfaces.uow import UnitOfWorkFactory
@@ -56,6 +58,8 @@ from retainx.features.churn.scoring import (
     risk_band,
     score_probability,
 )
+from retainx.features.metrics.names import MetricName
+from retainx.features.metrics.service import MetricsWriter
 from retainx.features.root_cause.taxonomy import map_reason_codes
 from retainx.ml import explain
 from retainx.ml.pipeline import TrainedChurnModel
@@ -65,6 +69,7 @@ MlModelRepoFactory = Callable[[Session], MlModelRepository]
 PredictionRepoFactory = Callable[[Session], ChurnPredictionRepository]
 SnapshotRepoFactory = Callable[[Session], FeatureSnapshotRepository]
 CustomerRepoFactory = Callable[[Session], CustomerRepository]
+MetricEventRepoFactory = Callable[[Session], MetricEventRepository]
 
 _HISTORY_LIMIT = 50
 _AT_RISK_LIMIT = 20
@@ -79,6 +84,8 @@ class ChurnScoringService:
         snapshots: SnapshotRepoFactory,
         customers: CustomerRepoFactory,
         file_store: FileStore,
+        metric_events: MetricEventRepoFactory,
+        metrics: MetricsWriter,
         audit: AuditWriter,
         guard: AccessGuard,
         clock: Clock,
@@ -89,6 +96,8 @@ class ChurnScoringService:
         self._snapshots = snapshots
         self._customers = customers
         self._file_store = file_store
+        self._metric_events = metric_events
+        self._metrics = metrics
         self._audit = audit
         self._guard = guard
         self._clock = clock
@@ -106,6 +115,7 @@ class ChurnScoringService:
 
             run_id = uuid4()
             now = self._clock.now()
+            started = time.perf_counter()
             scored = incompatible = unchanged = 0
             for snapshot in snapshots:
                 if snapshot.feature_set_version != production.feature_set_version:
@@ -136,6 +146,23 @@ class ChurnScoringService:
                     "skipped_incompatible": incompatible,
                     "skipped_unchanged": unchanged,
                 },
+            )
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            self._metrics.record_in(
+                uow.session,
+                self._metric_events,
+                org_id=ctx.org_id,
+                metric=MetricName.SCORING_RUN,
+                value=Decimal(str(scored)),
+                now=now,
+            )
+            self._metrics.record_in(
+                uow.session,
+                self._metric_events,
+                org_id=ctx.org_id,
+                metric=MetricName.PREDICTION_LATENCY_MS,
+                value=Decimal(str(round(elapsed_ms, 2))),
+                now=now,
             )
             dto = ScoringRunDTO(
                 scoring_run_id=run_id,

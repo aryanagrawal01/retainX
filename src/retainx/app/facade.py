@@ -83,6 +83,8 @@ from retainx.features.imports.schemas import (
     ImportPreviewDTO,
     ValidationReportDTO,
 )
+from retainx.features.metrics.schemas import SystemHealthDTO
+from retainx.features.notifications.schemas import NotificationDTO
 from retainx.features.organization.schemas import (
     InvitationDTO,
     InviteUserRequest,
@@ -90,6 +92,7 @@ from retainx.features.organization.schemas import (
     UpdateOrgRequest,
 )
 from retainx.features.recommendations.schemas import RecommendationDTO, RecommendationRunDTO
+from retainx.features.reports.schemas import GenerateReportRequest, ReportDTO
 from retainx.features.revenue_risk.schemas import AtRiskDollarDTO, RevenueRiskDTO
 from retainx.features.roi.schemas import (
     ScenarioComparisonDTO,
@@ -497,6 +500,37 @@ class AppFacade:
 
     def list_supported_copilot_questions(self, ctx: AuthContext) -> list[SupportedQuestionDTO]:
         return self._container.copilot_service.list_supported_questions(ctx)
+
+    # --- Notifications (M15) ----------------------------------------------------
+
+    def list_notifications(
+        self, ctx: AuthContext, page: PageRequest, *, unread_only: bool = False
+    ) -> Page[NotificationDTO]:
+        return self._container.notification_service.list_notifications(
+            ctx, page, unread_only=unread_only
+        )
+
+    def unread_notification_count(self, ctx: AuthContext) -> int:
+        return self._container.notification_service.unread_count(ctx)
+
+    def mark_notifications_read(self, ctx: AuthContext, notification_ids: list[UUID]) -> int:
+        return self._container.notification_service.mark_read(ctx, notification_ids)
+
+    # --- Reports (M15) -----------------------------------------------------------
+
+    def generate_report(self, ctx: AuthContext, req: GenerateReportRequest) -> ReportDTO:
+        return self._container.report_service.generate_report(ctx, req)
+
+    def list_reports(self, ctx: AuthContext, page: PageRequest) -> Page[ReportDTO]:
+        return self._container.report_service.list_reports(ctx, page)
+
+    def download_report(self, ctx: AuthContext, report_id: UUID) -> bytes:
+        return self._container.report_service.download_report(ctx, report_id)
+
+    # --- System Health / metrics (M15) --------------------------------------------
+
+    def get_system_health(self, ctx: AuthContext, window_days: int = 7) -> SystemHealthDTO:
+        return self._container.metrics_service.get_system_health(ctx, window_days)
 
     # --- Settings ------------------------------------------------------------
 

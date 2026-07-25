@@ -34,13 +34,15 @@ from retainx.core.exceptions import (
 from retainx.core.pagination import Page, PageRequest
 from retainx.core.time import Clock
 from retainx.domain.entities import DataProfile, ImportJob
-from retainx.domain.enums import ImportEntityType, ImportJobStatus
+from retainx.domain.enums import ImportEntityType, ImportJobStatus, NotificationType
 from retainx.domain.interfaces.gateways import FileStore
 from retainx.domain.interfaces.repositories import (
     CustomerRepository,
     DataProfileRepository,
     EventRepository,
     ImportJobRepository,
+    MetricEventRepository,
+    NotificationRepository,
 )
 from retainx.domain.interfaces.uow import UnitOfWork, UnitOfWorkFactory
 from retainx.domain.read_models import InsertResult, UpsertResult
@@ -57,6 +59,9 @@ from retainx.features.imports.schemas import (
 )
 from retainx.features.imports.spec import spec_for
 from retainx.features.imports.validation import ValidationReport, validate_frame
+from retainx.features.metrics.names import MetricName
+from retainx.features.metrics.service import MetricsWriter
+from retainx.features.notifications.service import NotificationWriter
 from retainx.features.profiling.profiler import profile_frame
 
 # A file with more than this share of invalid rows is rejected outright
@@ -67,6 +72,8 @@ CustomerRepoFactory = Callable[[Session], CustomerRepository]
 EventRepoFactory = Callable[[Session], EventRepository]
 JobRepoFactory = Callable[[Session], ImportJobRepository]
 ProfileRepoFactory = Callable[[Session], DataProfileRepository]
+NotificationRepoFactory = Callable[[Session], NotificationRepository]
+MetricEventRepoFactory = Callable[[Session], MetricEventRepository]
 
 
 class ImportService:
@@ -78,6 +85,10 @@ class ImportService:
         customers: CustomerRepoFactory,
         events: EventRepoFactory,
         file_store: FileStore,
+        notifications: NotificationRepoFactory,
+        notifier: NotificationWriter,
+        metric_events: MetricEventRepoFactory,
+        metrics: MetricsWriter,
         audit: AuditWriter,
         guard: AccessGuard,
         settings: Settings,
@@ -89,6 +100,10 @@ class ImportService:
         self._customers = customers
         self._events = events
         self._files = file_store
+        self._notifications = notifications
+        self._notifier = notifier
+        self._metric_events = metric_events
+        self._metrics = metrics
         self._audit = audit
         self._guard = guard
         self._settings = settings
@@ -258,6 +273,24 @@ class ImportService:
                 entity_id=job.id,
                 detail={"persisted": persisted, "unmatched": unmatched},
             )
+            self._notifier.emit_in(
+                uow.session,
+                self._notifications,
+                org_id=ctx.org_id,
+                user_id=job.created_by,
+                notif_type=NotificationType.IMPORT_COMPLETED,
+                title=f"Import '{job.file_name}' {final_status.value}",
+                body=f"{persisted} row(s) persisted, {unmatched} unmatched.",
+                link_entity_type="import_job",
+                link_entity_id=job.id,
+            )
+            self._metrics.record_in(
+                uow.session,
+                self._metric_events,
+                org_id=ctx.org_id,
+                metric=MetricName.IMPORT_COMPLETED,
+                now=self._clock.now(),
+            )
             dto = ImportJobDTO.from_entity(job)
             uow.commit()
             return dto
@@ -420,6 +453,24 @@ class ImportService:
                 entity_type="import_job",
                 entity_id=job.id,
                 detail={"reason": message},
+            )
+            self._notifier.emit_in(
+                uow.session,
+                self._notifications,
+                org_id=ctx.org_id,
+                user_id=job.created_by,
+                notif_type=NotificationType.IMPORT_FAILED,
+                title=f"Import '{job.file_name}' failed",
+                body=message,
+                link_entity_type="import_job",
+                link_entity_id=job.id,
+            )
+            self._metrics.record_in(
+                uow.session,
+                self._metric_events,
+                org_id=ctx.org_id,
+                metric=MetricName.IMPORT_FAILED,
+                now=self._clock.now(),
             )
             uow.commit()
 

@@ -65,6 +65,20 @@ class TestHappyPath:
         assert acme.mrr == Decimal("100")
         assert harness.audit_repo.has_action(admin_ctx.org_id, "import.completed")
 
+    def test_completion_notifies_the_importing_user_and_records_a_metric(
+        self, harness: Harness, admin_ctx
+    ) -> None:  # noqa: ANN001
+        content = _customer_csv([("C1", "Acme", "100", "active")])
+        _run_customer_import(harness, admin_ctx, content)
+
+        assert harness.notification_service.unread_count(admin_ctx) == 1
+        notifs = harness.notification_service.list_notifications(admin_ctx, PageRequest())
+        assert notifs.items[0].type == "import_completed"
+
+        health = harness.metrics_service.get_system_health(admin_ctx)
+        by_name = {c.metric_name: c for c in health.counters}
+        assert by_name["import_completed"].count == 1
+
     def test_lifecycle_states_progress(self, harness: Harness, admin_ctx) -> None:  # noqa: ANN001
         content = _customer_csv([("C1", "Acme", "100", "active")])
         job = harness.import_service.create_import_job(

@@ -54,6 +54,8 @@ class AuditAction(StrEnum):
     ROI_SCENARIO_SAVED = "roi_scenario.saved"
     ROI_SCENARIO_CONVERTED = "roi_scenario.converted_to_campaign"
 
+    REPORT_GENERATED = "report.generated"
+
     SETTINGS_UPDATED = "settings.updated"
 
     PERMISSION_DENIED = "permission.denied"

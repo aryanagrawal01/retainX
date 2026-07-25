@@ -132,9 +132,8 @@ def render_workspace(facade: AppFacade, ctx: AuthContext) -> None:
 
     st.divider()
     st.caption(
-        "Milestone 14 of 16 — the AI Business Copilot: grounded, cited "
-        "answers over stored metrics, with an honest cannot-answer for "
-        "anything else. Notifications/reports and hardening come next."
+        "Milestone 15 of 16 — notifications, PDF reports, and the audit/system "
+        "health admin views. Hardening and production readiness come next."
     )
 
 

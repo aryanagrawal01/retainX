@@ -19,15 +19,24 @@ from retainx.core.authz import AccessGuard, Permission
 from retainx.core.exceptions import InsufficientDataError, NotFoundError
 from retainx.core.time import Clock
 from retainx.domain.entities import MlModel
-from retainx.domain.enums import ModelStatus, ModelType
+from retainx.domain.enums import ModelStatus, ModelType, NotificationType, Role
 from retainx.domain.interfaces.gateways import FileStore
-from retainx.domain.interfaces.repositories import MlModelRepository, TrainingDataRepository
+from retainx.domain.interfaces.repositories import (
+    MlModelRepository,
+    TrainingDataRepository,
+    UserRepository,
+)
 from retainx.domain.interfaces.uow import UnitOfWorkFactory
 from retainx.features.audit.actions import AuditAction
 from retainx.features.audit.service import AuditWriter
 from retainx.features.churn.schemas import ModelDTO, TrainRequest
 from retainx.features.churn.training import build_dataset
 from retainx.features.feature_engineering.registry import FEATURE_SET_VERSION, feature_names
+from retainx.features.notifications.service import (
+    NotificationRepoFactory,
+    NotificationWriter,
+    recipients_with_roles,
+)
 from retainx.ml.pipeline import train_churn_pipeline
 from retainx.ml.registry import (
     passes_quality_gate,
@@ -37,12 +46,14 @@ from retainx.ml.registry import (
 
 TrainingDataRepoFactory = Callable[[Session], TrainingDataRepository]
 MlModelRepoFactory = Callable[[Session], MlModelRepository]
+UserRepoFactory = Callable[[Session], UserRepository]
 
 # Minimum viable training set (ARCHITECTURE.md section 15.4). Injectable so tests
 # can exercise the pipeline on smaller synthetic datasets.
 DEFAULT_MIN_ROWS = 500
 DEFAULT_MIN_POSITIVES = 50
 _ARTIFACT_CATEGORY = "models"
+_RETRAIN_RECIPIENT_ROLES = (Role.ADMIN, Role.ANALYST)
 
 
 class ChurnService:
@@ -52,6 +63,9 @@ class ChurnService:
         training_data: TrainingDataRepoFactory,
         models: MlModelRepoFactory,
         file_store: FileStore,
+        users: UserRepoFactory,
+        notifications: NotificationRepoFactory,
+        notifier: NotificationWriter,
         audit: AuditWriter,
         guard: AccessGuard,
         clock: Clock,
@@ -62,6 +76,9 @@ class ChurnService:
         self._training_data = training_data
         self._models = models
         self._file_store = file_store
+        self._users = users
+        self._notifications = notifications
+        self._notifier = notifier
         self._audit = audit
         self._guard = guard
         self._clock = clock
@@ -150,6 +167,23 @@ class ChurnService:
                     "horizon_days": horizon,
                 },
             )
+            for recipient_id in recipients_with_roles(
+                self._users(uow.session), ctx.org_id, _RETRAIN_RECIPIENT_ROLES
+            ):
+                self._notifier.emit_in(
+                    uow.session,
+                    self._notifications,
+                    org_id=ctx.org_id,
+                    user_id=recipient_id,
+                    notif_type=NotificationType.MODEL_RETRAINED,
+                    title=f"Churn model v{version} trained",
+                    body=(
+                        f"ROC-AUC {result.metrics.roc_auc:.3f}; "
+                        f"{'passed' if passed else 'did not pass'} the quality gate."
+                    ),
+                    link_entity_type="ml_model",
+                    link_entity_id=model.id,
+                )
             dto = ModelDTO.from_entity(model, is_production=False)
             uow.commit()
             return dto

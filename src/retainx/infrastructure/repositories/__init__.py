@@ -36,6 +36,11 @@ from retainx.infrastructure.repositories.imports import (
     SqlImportJobRepository,
 )
 from retainx.infrastructure.repositories.ml_models import SqlMlModelRepository
+from retainx.infrastructure.repositories.platform import (
+    SqlMetricEventRepository,
+    SqlNotificationRepository,
+    SqlReportRepository,
+)
 from retainx.infrastructure.repositories.predictions import SqlChurnPredictionRepository
 from retainx.infrastructure.repositories.risk import SqlRevenueRiskSnapshotRepository
 from retainx.infrastructure.repositories.roi import SqlRoiScenarioRepository
@@ -65,10 +70,13 @@ __all__ = [
     "SqlHealthScoreRepository",
     "SqlImportJobRepository",
     "SqlInvitationRepository",
+    "SqlMetricEventRepository",
     "SqlMlModelRepository",
+    "SqlNotificationRepository",
     "SqlOrgSettingsRepository",
     "SqlOrganizationRepository",
     "SqlRecommendationRepository",
+    "SqlReportRepository",
     "SqlRevenueRiskSnapshotRepository",
     "SqlRoiScenarioRepository",
     "SqlSegmentMembershipRepository",

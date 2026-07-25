@@ -257,3 +257,23 @@ class CampaignOutcome(StrEnum):
     RETAINED = "retained"
     CHURNED = "churned"
     EXCLUDED = "excluded"
+
+
+class NotificationType(StrEnum):
+    """In-app notification emission points (FR-NOT-01)."""
+
+    CRITICAL_RISK_CUSTOMERS = "critical_risk_customers"
+    CAMPAIGN_APPROVAL_PENDING = "campaign_approval_pending"
+    IMPORT_COMPLETED = "import_completed"
+    IMPORT_FAILED = "import_failed"
+    MODEL_RETRAINED = "model_retrained"
+
+
+class ReportType(StrEnum):
+    """The four v1.0 report types (FR-REP-01). Persisted in the
+    ``reports.report_type`` CHECK constraint."""
+
+    EXECUTIVE = "executive"
+    CAMPAIGN = "campaign"
+    CUSTOMER = "customer"
+    BOARD = "board"

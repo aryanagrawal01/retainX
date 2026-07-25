@@ -25,8 +25,11 @@ from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
 from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
+from retainx.features.metrics.service import MetricsService, MetricsWriter
+from retainx.features.notifications.service import NotificationService, NotificationWriter
 from retainx.features.organization.service import OrganizationService
 from retainx.features.recommendations.service import RecommendationService
+from retainx.features.reports.service import ReportService
 from retainx.features.revenue_risk.service import RevenueRiskService
 from retainx.features.roi.service import RoiSimulatorService
 from retainx.features.root_cause.service import RootCauseService
@@ -70,6 +73,11 @@ from tests.fakes_imports import (
     InMemoryFileStore,
     InMemoryImportJobRepository,
 )
+from tests.fakes_platform import (
+    InMemoryMetricEventRepository,
+    InMemoryNotificationRepository,
+    InMemoryReportRepository,
+)
 from tests.fakes_risk import InMemoryRevenueRiskSnapshotRepository
 from tests.fakes_roi import InMemoryRoiScenarioRepository
 from tests.fakes_segments import (
@@ -99,6 +107,11 @@ class Harness:
             clock=self.clock,
         )
         self.guard = AccessGuard(denial_recorder=self.audit.denial_recorder())
+        self.metrics_writer = MetricsWriter()
+        self.metric_events = InMemoryMetricEventRepository()
+        self.reports = InMemoryReportRepository()
+        self.notifications = InMemoryNotificationRepository()
+        self.notification_writer = NotificationWriter()
         self.auth = AuthService(
             uow_factory=self.uow_factory,
             orgs=lambda _s: self.orgs,
@@ -138,6 +151,10 @@ class Harness:
             customers=lambda _s: self.customers,
             events=lambda _s: self.events,
             file_store=self.file_store,
+            notifications=lambda _s: self.notifications,
+            notifier=self.notification_writer,
+            metric_events=lambda _s: self.metric_events,
+            metrics=self.metrics_writer,
             audit=self.audit,
             guard=self.guard,
             settings=self.settings,
@@ -213,6 +230,9 @@ class Harness:
             training_data=lambda _s: self.training_data,
             models=lambda _s: self.ml_models,
             file_store=self.file_store,
+            users=lambda _s: self.users,
+            notifications=lambda _s: self.notifications,
+            notifier=self.notification_writer,
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,
@@ -229,6 +249,8 @@ class Harness:
             snapshots=lambda _s: self.feature_snapshots,
             customers=lambda _s: self.customers,
             file_store=self.file_store,
+            metric_events=lambda _s: self.metric_events,
+            metrics=self.metrics_writer,
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,
@@ -264,6 +286,9 @@ class Harness:
             customers=lambda _s: self.customers,
             memberships=lambda _s: self.segment_memberships,
             snapshots=lambda _s: self.revenue_risk_snapshots,
+            users=lambda _s: self.users,
+            notifications=lambda _s: self.notifications,
+            notifier=self.notification_writer,
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,
@@ -290,6 +315,8 @@ class Harness:
             rules=lambda _s: self.business_rules,
             effectiveness=lambda _s: self.action_effectiveness,
             recommendations=lambda _s: self.recommendations,
+            metric_events=lambda _s: self.metric_events,
+            metrics=self.metrics_writer,
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,
@@ -307,6 +334,9 @@ class Harness:
             catalog=lambda _s: self.action_catalog,
             effectiveness=lambda _s: self.action_effectiveness,
             memberships=lambda _s: self.segment_memberships,
+            users=lambda _s: self.users,
+            notifications=lambda _s: self.notifications,
+            notifier=self.notification_writer,
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,
@@ -329,6 +359,7 @@ class Harness:
 
         # M14 copilot graph.
         self.copilot_service = CopilotService(
+            uow_factory=self.uow_factory,
             revenue_risk=self.revenue_risk_service,
             root_cause=self.root_cause_service,
             segmentation=self.segmentation_service,
@@ -336,7 +367,38 @@ class Harness:
             health=self.health_service,
             clv=self.clv_service,
             churn=self.churn_scoring_service,
+            metric_events=lambda _s: self.metric_events,
+            metrics=self.metrics_writer,
             guard=self.guard,
+            clock=self.clock,
+        )
+
+        # M15 notifications / reports / metrics graph.
+        self.notification_service = NotificationService(
+            uow_factory=self.uow_factory,
+            notifications=lambda _s: self.notifications,
+            guard=self.guard,
+            clock=self.clock,
+        )
+        self.metrics_service = MetricsService(
+            uow_factory=self.uow_factory,
+            events=lambda _s: self.metric_events,
+            guard=self.guard,
+            clock=self.clock,
+        )
+        self.report_service = ReportService(
+            uow_factory=self.uow_factory,
+            reports=lambda _s: self.reports,
+            file_store=self.file_store,
+            organization=self.org_service,
+            revenue_risk=self.revenue_risk_service,
+            health=self.health_service,
+            root_cause=self.root_cause_service,
+            campaigns=self.campaign_service,
+            customers=self.customer_service,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
         )
 
     # --- Conveniences --------------------------------------------------------

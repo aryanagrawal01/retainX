@@ -619,6 +619,41 @@ class TestServiceScoping:
         with pytest.raises(NotFoundError):
             app_facade.convert_scenario_to_campaign(ctx_a, scenario_b.id)
 
+    def test_notifications_reports_and_system_health_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        from retainx.domain.enums import ReportType
+        from retainx.features.reports.schemas import GenerateReportRequest
+
+        _, ctx_a, _, ctx_b = two_orgs
+        content = b"external_customer_id,name,mrr\nB1,Beta,500\n"
+        mapping = {"external_customer_id": "external_customer_id", "name": "name", "mrr": "mrr"}
+        job_b = app_facade.create_import_job(
+            ctx_b, ImportEntityType.CUSTOMERS, "b.csv", content, mapping
+        )
+        app_facade.validate_import_job(ctx_b, job_b.id)
+        app_facade.execute_import_job(ctx_b, job_b.id)  # emits IMPORT_COMPLETED + a metric
+
+        report_b = app_facade.generate_report(
+            ctx_b, GenerateReportRequest(report_type=ReportType.EXECUTIVE)
+        )
+
+        # Org A never sees org B's notifications, reports, or metric-driven
+        # system health counters.
+        assert app_facade.list_notifications(ctx_a, PageRequest()).total == 0
+        assert app_facade.list_reports(ctx_a, PageRequest()).total == 0
+        with pytest.raises(NotFoundError):
+            app_facade.download_report(ctx_a, report_b.id)
+
+        health_a = app_facade.get_system_health(ctx_a)
+        health_b = app_facade.get_system_health(ctx_b)
+        by_name_b = {c.metric_name for c in health_b.counters}
+        assert "import_completed" in by_name_b
+        assert not any(c.metric_name == "import_completed" for c in health_a.counters)
+
 
 class TestTenantGucPlumbing:
     """RLS layer-3 plumbing: the GUC is transaction-local. DB-level policy

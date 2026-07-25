@@ -20,11 +20,18 @@ would be pure risk for no benefit.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from sqlalchemy.orm import Session
+
 from retainx.core.auth_context import AuthContext
 from retainx.core.authz import AccessGuard, Permission
 from retainx.core.exceptions import CopilotCannotAnswerError
 from retainx.core.pagination import PageRequest
+from retainx.core.time import Clock
 from retainx.domain.enums import CampaignStatus
+from retainx.domain.interfaces.repositories import MetricEventRepository
+from retainx.domain.interfaces.uow import UnitOfWorkFactory
 from retainx.features.campaigns.service import CampaignService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.clv.service import ClvService
@@ -48,16 +55,21 @@ from retainx.features.copilot.resolvers import (
 )
 from retainx.features.copilot.schemas import CopilotAnswerDTO, SupportedQuestionDTO
 from retainx.features.health.service import HealthService
+from retainx.features.metrics.names import MetricName
+from retainx.features.metrics.service import MetricsWriter
 from retainx.features.revenue_risk.service import RevenueRiskService
 from retainx.features.root_cause.service import RootCauseService
 from retainx.features.segmentation.service import SegmentationService
 
 _CAMPAIGN_LIMIT = 5
 
+MetricEventRepoFactory = Callable[[Session], MetricEventRepository]
+
 
 class CopilotService:
     def __init__(
         self,
+        uow_factory: UnitOfWorkFactory,
         revenue_risk: RevenueRiskService,
         root_cause: RootCauseService,
         segmentation: SegmentationService,
@@ -65,8 +77,12 @@ class CopilotService:
         health: HealthService,
         clv: ClvService,
         churn: ChurnScoringService,
+        metric_events: MetricEventRepoFactory,
+        metrics: MetricsWriter,
         guard: AccessGuard,
+        clock: Clock,
     ) -> None:
+        self._uow_factory = uow_factory
         self._revenue_risk = revenue_risk
         self._root_cause = root_cause
         self._segmentation = segmentation
@@ -74,20 +90,45 @@ class CopilotService:
         self._health = health
         self._clv = clv
         self._churn = churn
+        self._metric_events = metric_events
+        self._metrics = metrics
         self._guard = guard
+        self._clock = clock
 
     def ask(self, ctx: AuthContext, question: str) -> CopilotAnswerDTO:
         self._guard.require(ctx, Permission.COPILOT_ASK)
         intent = classify(question)
         if intent is None:
+            self._record_metric(ctx, MetricName.COPILOT_CANNOT_ANSWER)
             raise CopilotCannotAnswerError(
                 question,
                 "a supported question type — see the supported-questions list for examples",
             )
-        answer, citations = self._resolve(ctx, intent, question)
+        try:
+            answer, citations = self._resolve(ctx, intent, question)
+        except CopilotCannotAnswerError:
+            self._record_metric(ctx, MetricName.COPILOT_CANNOT_ANSWER)
+            raise
+        self._record_metric(ctx, MetricName.COPILOT_ANSWERED)
         return CopilotAnswerDTO(
             question=question, intent=intent.value, answer=answer, citations=citations
         )
+
+    def _record_metric(self, ctx: AuthContext, metric: MetricName) -> None:
+        """A single-purpose, self-contained transaction — not nested with
+        anything else, so this doesn't reintroduce the nested-uow risk
+        ADR-0011 warns about; it is the one piece of state this service
+        itself owns."""
+        with self._uow_factory() as uow:
+            uow.bind_org(ctx.org_id)
+            self._metrics.record_in(
+                uow.session,
+                self._metric_events,
+                org_id=ctx.org_id,
+                metric=metric,
+                now=self._clock.now(),
+            )
+            uow.commit()
 
     def list_supported_questions(self, ctx: AuthContext) -> list[SupportedQuestionDTO]:
         self._guard.require(ctx, Permission.COPILOT_ASK)

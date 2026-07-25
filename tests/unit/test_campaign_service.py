@@ -115,6 +115,25 @@ class TestLifecycle:
         assert approved.approval_note == "looks good"
         assert harness.audit_repo.has_action(admin_ctx.org_id, "campaign.approved")
 
+    def test_submit_for_approval_notifies_admins_and_executives(
+        self, harness: Harness, admin_ctx
+    ) -> None:  # noqa: ANN001
+        """FR-NOT-01: a submitted campaign notifies every approver (Admin/
+        Executive), not the Campaign Manager who submitted it."""
+        org = harness.orgs.get(admin_ctx.org_id)
+        executive = harness.seed_member(org, role=Role.EXECUTIVE)
+        campaign_manager = harness.seed_member(org, role=Role.CAMPAIGN_MANAGER)
+        _seed_action(harness, admin_ctx.org_id)
+        campaign = harness.campaign_service.create_campaign(admin_ctx, _create_request())
+
+        harness.campaign_service.submit_for_approval(admin_ctx, campaign.id)
+
+        exec_ctx = harness.ctx_for(executive)
+        cm_ctx = harness.ctx_for(campaign_manager)
+        assert harness.notification_service.unread_count(admin_ctx) == 1
+        assert harness.notification_service.unread_count(exec_ctx) == 1
+        assert harness.notification_service.unread_count(cm_ctx) == 0
+
     def test_reject_then_resubmit(self, harness: Harness, admin_ctx) -> None:  # noqa: ANN001
         _seed_action(harness, admin_ctx.org_id)
         campaign = harness.campaign_service.create_campaign(admin_ctx, _create_request())

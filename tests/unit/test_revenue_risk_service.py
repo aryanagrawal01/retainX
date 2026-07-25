@@ -205,6 +205,45 @@ class TestAtRiskQueue:
         assert queue[0].mrr_at_risk == pytest.approx(500.0, abs=0.01)
 
 
+class TestCriticalRiskNotification:
+    """FR-NOT-01: computing a snapshot with critical-risk customers notifies
+    every Admin/Executive in the org."""
+
+    def test_notifies_admins_and_executives_when_critical_customers_exist(
+        self, harness: Harness, analyst_ctx
+    ) -> None:  # noqa: ANN001
+        org = harness.orgs.get(analyst_ctx.org_id)
+        admin = harness.seed_member(org, role=Role.ADMIN)
+        executive = harness.seed_member(org, role=Role.EXECUTIVE)
+        campaign_manager = harness.seed_member(org, role=Role.CAMPAIGN_MANAGER)
+        _seed_customer_with_prediction(
+            harness, analyst_ctx.org_id, "C1", mrr="100", probability="0.9", band=RiskBand.CRITICAL
+        )
+
+        harness.revenue_risk_service.compute_snapshot(analyst_ctx)
+
+        admin_ctx = harness.ctx_for(admin)
+        exec_ctx = harness.ctx_for(executive)
+        cm_ctx = harness.ctx_for(campaign_manager)
+        assert harness.notification_service.unread_count(admin_ctx) == 1
+        assert harness.notification_service.unread_count(exec_ctx) == 1
+        assert harness.notification_service.unread_count(cm_ctx) == 0
+
+    def test_no_notification_without_critical_customers(
+        self, harness: Harness, analyst_ctx
+    ) -> None:  # noqa: ANN001
+        org = harness.orgs.get(analyst_ctx.org_id)
+        admin = harness.seed_member(org, role=Role.ADMIN)
+        _seed_customer_with_prediction(
+            harness, analyst_ctx.org_id, "C1", mrr="100", probability="0.1", band=RiskBand.LOW
+        )
+
+        harness.revenue_risk_service.compute_snapshot(analyst_ctx)
+
+        admin_ctx = harness.ctx_for(admin)
+        assert harness.notification_service.unread_count(admin_ctx) == 0
+
+
 class TestGuards:
     def test_readonly_cannot_compute(self, harness: Harness) -> None:
         org = harness.seed_org()

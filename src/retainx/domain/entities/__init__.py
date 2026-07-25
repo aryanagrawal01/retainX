@@ -24,7 +24,13 @@ from retainx.domain.entities.events import (
 from retainx.domain.entities.imports import DataProfile, ImportJob
 from retainx.domain.entities.ml import ChurnPrediction, ClvPrediction, MlModel
 from retainx.domain.entities.organization import Organization
-from retainx.domain.entities.platform import AuditLog, OrgSettings
+from retainx.domain.entities.platform import (
+    AuditLog,
+    MetricEvent,
+    Notification,
+    OrgSettings,
+    Report,
+)
 from retainx.domain.entities.risk import RevenueRiskSnapshot
 from retainx.domain.entities.roi import RoiScenario
 from retainx.domain.entities.segments import Segment, SegmentMembership
@@ -46,13 +52,16 @@ __all__ = [
     "HealthScore",
     "ImportJob",
     "Invitation",
+    "MetricEvent",
     "MlModel",
+    "Notification",
     "NpsResponse",
     "OrgSettings",
     "Organization",
     "OrgScopedMixin",
     "Payment",
     "Recommendation",
+    "Report",
     "RevenueRiskSnapshot",
     "RoiScenario",
     "Segment",

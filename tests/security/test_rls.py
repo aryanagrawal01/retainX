@@ -34,8 +34,11 @@ from retainx.domain.entities import (
     ChurnPrediction,
     ClvPrediction,
     Customer,
+    MetricEvent,
     MlModel,
+    Notification,
     Recommendation,
+    Report,
     RevenueRiskSnapshot,
     RoiScenario,
 )
@@ -47,6 +50,7 @@ from retainx.domain.enums import (
     ModelStatus,
     ModelType,
     RecommendationStatus,
+    ReportType,
     RiskBand,
     RuleEffect,
     SegmentScheme,
@@ -62,8 +66,11 @@ from retainx.infrastructure.repositories import (
     SqlChurnPredictionRepository,
     SqlClvPredictionRepository,
     SqlCustomerRepository,
+    SqlMetricEventRepository,
     SqlMlModelRepository,
+    SqlNotificationRepository,
     SqlRecommendationRepository,
+    SqlReportRepository,
     SqlRevenueRiskSnapshotRepository,
     SqlRoiScenarioRepository,
     SqlSegmentRepository,
@@ -100,6 +107,9 @@ _RLS_TABLES = (
     "campaigns",
     "campaign_members",
     "roi_scenarios",
+    "notifications",
+    "reports",
+    "metric_events",
 )
 
 
@@ -732,3 +742,120 @@ def test_roi_scenarios_rls_scopes_to_bound_org(
     assert count_scenarios(None) == 0
     assert count_scenarios(org_a) == 1
     assert count_scenarios(org_b) == 0
+
+
+def _seed_notification(container: Container, org_id: UUID) -> None:
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        user = SqlUserRepository(uow.session).list_page(org_id, PageRequest()).items[0]
+        SqlNotificationRepository(uow.session).add(
+            Notification(
+                id=uuid4(),
+                org_id=org_id,
+                user_id=user.id,
+                type="critical_risk_customers",
+                title="Critical risk customers",
+                body=None,
+                link_entity_type=None,
+                link_entity_id=None,
+                read_at=None,
+            )
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_notifications_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_notification(app_container, org_a)
+
+    def count_notifications(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM notifications")
+            ).scalar_one()
+
+    assert count_notifications(None) == 0
+    assert count_notifications(org_a) == 1
+    assert count_notifications(org_b) == 0
+
+
+def _seed_report(container: Container, org_id: UUID) -> None:
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        user = SqlUserRepository(uow.session).list_page(org_id, PageRequest()).items[0]
+        SqlReportRepository(uow.session).add(
+            Report(
+                id=uuid4(),
+                org_id=org_id,
+                report_type=ReportType.EXECUTIVE,
+                title="Executive Summary",
+                generated_by=user.id,
+                parameters={},
+                data_as_of=NOW,
+                file_path="reports/x.pdf",
+            )
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_reports_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_report(app_container, org_a)
+
+    def count_reports(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM reports")
+            ).scalar_one()
+
+    assert count_reports(None) == 0
+    assert count_reports(org_a) == 1
+    assert count_reports(org_b) == 0
+
+
+def _seed_metric_event(container: Container, org_id: UUID) -> None:
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlMetricEventRepository(uow.session).add(
+            MetricEvent(
+                id=uuid4(),
+                org_id=org_id,
+                metric_name="scoring_run",
+                value=Decimal("1"),
+                recorded_at=NOW,
+            )
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_metric_events_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_metric_event(app_container, org_a)
+
+    def count_events(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM metric_events")
+            ).scalar_one()
+
+    assert count_events(None) == 0
+    assert count_events(org_a) == 1
+    assert count_events(org_b) == 0

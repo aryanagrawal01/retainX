@@ -11,7 +11,7 @@ The architecture is fixed up front in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 committed as a reviewable unit.
 
 - **Tech:** Python 3.12, PostgreSQL 16, SQLAlchemy 2.0, Streamlit, pandas, Docker
-- **Tests:** 990+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
+- **Tests:** 1100+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
 - **Quality gates:** Black, Ruff, MyPy `--strict`, pytest — all enforced in CI
 
 ---
@@ -50,9 +50,10 @@ committed as a reviewable unit.
 | M12 — ROI simulator | What-if scenarios for a cohort + action: three-band (pessimistic/expected/optimistic) cost, expected customers retained, revenue saved, net gain, ROI %, and break-even uplift; uplift defaults from historical action-effectiveness data or an explicit override; save/list/compare scenarios; convert a saved scenario straight into a draft campaign carrying full provenance | ✅ complete |
 | M13 — Dashboards & Customer 360 | Executive Dashboard (revenue at risk + trend, churn summary, health distribution, top root causes, active campaign ROI, dollar-ranked focus queue) and Analyst Dashboard (cohort explorer with CSV export, segment analytics, model performance, data quality) — both pure compositions of existing computations, no new derived metrics; full Customer 360 (profile, health trend, churn + root cause, CLV, event timeline merged across all 5 event streams, recommendations, campaign history) | ✅ complete |
 | M14 — AI Business Copilot | Grounded natural-language Q&A over seven fixed intents (revenue at risk, top at-risk customers, churn drivers, segment stats, campaign performance, health distribution, CLV rankings) via a deterministic keyword/pattern matcher — never an LLM; every answer cites its metric and computation timestamp; unrecognized or adversarial questions get an honest "cannot answer," never a fabricated number | ✅ complete |
-| M15–M16 | Reporting, hardening | planned |
+| M15 — Notifications, Reports & Audit Viewer | In-app notification center (critical risk, campaign approvals, import completed/failed, model retrained); PDF report library (Executive, Board, Campaign, Customer) generated with `fpdf2`; Admin audit log viewer with CSV export; Admin System Health panel of live operational counters | ✅ complete |
+| M16 | Hardening, performance, production readiness | planned |
 
-Concretely, at the M14 checkpoint you can:
+Concretely, at the M15 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -151,12 +152,27 @@ Concretely, at the M14 checkpoint you can:
   computation timestamp), or an honest "I can't answer that from available
   data" for anything outside its seven supported intents. Never a free-form
   LLM, never a fabricated number.
+- See your notification center — new critical-risk customers, a campaign
+  pending your approval, an import finishing (or failing), or a model
+  retraining — each fired atomically with the event that triggered it; mark
+  one or all as read.
+- Generate a PDF report — Executive Summary, Board Report, Campaign Report,
+  or Customer Report — each one stamped with who generated it, when, and the
+  data-as-of timestamp; browse and re-download anything in your report
+  library.
+- (Admin) Browse the append-only audit log with an action filter and export
+  the visible page to CSV.
+- (Admin) Check the System Health panel — live counts (and, where
+  meaningful, totals/averages) of logins, imports, scoring runs, prediction
+  latency, Copilot answer/cannot-answer ratio, and business-rule blocks,
+  aggregated over a selectable rolling window.
 
-Notifications/reports and hardening are **not built yet** — those are
-milestones 15–16. The platform, security model, data pipeline, feature
-layer, health engine, segmentation, churn/CLV/root-cause/revenue-risk
-analytics, recommendations, campaigns with closed-loop learning, the ROI
-simulator, dashboards + Customer 360, and now the AI Business Copilot are.
+Hardening and production readiness are **not built yet** — that's milestone
+16. The platform, security model, data pipeline, feature layer, health
+engine, segmentation, churn/CLV/root-cause/revenue-risk analytics,
+recommendations, campaigns with closed-loop learning, the ROI simulator,
+dashboards + Customer 360, the AI Business Copilot, and now notifications,
+reports, and the audit/system-health admin views are.
 
 ---
 
@@ -386,7 +402,7 @@ runs cleanly on a machine with no database).
 # Unit + everything that needs no DB
 pytest
 
-# With coverage (CI enforces a 70% floor; currently ~89%)
+# With coverage (CI enforces a 90% floor; currently ~96%)
 pytest --cov --cov-report=term-missing
 
 # Include the PostgreSQL-backed tests (compose stack running)
@@ -482,10 +498,9 @@ machine, and a `service` that ties them together and drives the
 
 ## Roadmap
 
-The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
+The remaining milestone (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M15** Notifications, PDF reports, audit viewer
 - **M16** Hardening, performance, production readiness
 
 ---

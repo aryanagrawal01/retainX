@@ -21,26 +21,34 @@ from retainx.core.auth_context import AuthContext
 from retainx.core.authz import AccessGuard, Permission
 from retainx.core.time import Clock
 from retainx.domain.entities import RevenueRiskSnapshot
-from retainx.domain.enums import SegmentScheme
+from retainx.domain.enums import NotificationType, RiskBand, Role, SegmentScheme
 from retainx.domain.interfaces.repositories import (
     ChurnPredictionRepository,
     CustomerRepository,
     RevenueRiskSnapshotRepository,
     SegmentMembershipRepository,
+    UserRepository,
 )
 from retainx.domain.interfaces.uow import UnitOfWorkFactory
 from retainx.features.audit.actions import AuditAction
 from retainx.features.audit.service import AuditWriter
+from retainx.features.notifications.service import (
+    NotificationRepoFactory,
+    NotificationWriter,
+    recipients_with_roles,
+)
 from retainx.features.revenue_risk.schemas import AtRiskDollarDTO, RevenueRiskDTO
 
 ChurnPredictionRepoFactory = Callable[[Session], ChurnPredictionRepository]
 CustomerRepoFactory = Callable[[Session], CustomerRepository]
 SegmentMembershipRepoFactory = Callable[[Session], SegmentMembershipRepository]
 SnapshotRepoFactory = Callable[[Session], RevenueRiskSnapshotRepository]
+UserRepoFactory = Callable[[Session], UserRepository]
 
 _DEFAULT_AT_RISK_LIMIT = 20
 _UNKNOWN = "Unknown"
 _UNSEGMENTED = "Unsegmented"
+_CRITICAL_RISK_RECIPIENT_ROLES = (Role.ADMIN, Role.EXECUTIVE)
 
 
 class RevenueRiskService:
@@ -51,6 +59,9 @@ class RevenueRiskService:
         customers: CustomerRepoFactory,
         memberships: SegmentMembershipRepoFactory,
         snapshots: SnapshotRepoFactory,
+        users: UserRepoFactory,
+        notifications: NotificationRepoFactory,
+        notifier: NotificationWriter,
         audit: AuditWriter,
         guard: AccessGuard,
         clock: Clock,
@@ -60,6 +71,9 @@ class RevenueRiskService:
         self._customers = customers
         self._memberships = memberships
         self._snapshots = snapshots
+        self._users = users
+        self._notifications = notifications
+        self._notifier = notifier
         self._audit = audit
         self._guard = guard
         self._clock = clock
@@ -68,7 +82,7 @@ class RevenueRiskService:
         self._guard.require(ctx, Permission.REVENUE_RISK_RUN)
         with self._uow_factory() as uow:
             uow.bind_org(ctx.org_id)
-            mrr_at_risk, breakdown = self._compute(ctx.org_id, uow.session)
+            mrr_at_risk, breakdown, critical_count = self._compute(ctx.org_id, uow.session)
             now = self._clock.now()
             snapshot = RevenueRiskSnapshot(
                 id=uuid4(),
@@ -86,6 +100,23 @@ class RevenueRiskService:
                 action=AuditAction.REVENUE_RISK_COMPUTED,
                 detail={"mrr_at_risk": float(_money(mrr_at_risk))},
             )
+            if critical_count > 0:
+                recipients = recipients_with_roles(
+                    self._users(uow.session), ctx.org_id, _CRITICAL_RISK_RECIPIENT_ROLES
+                )
+                for recipient_id in recipients:
+                    self._notifier.emit_in(
+                        uow.session,
+                        self._notifications,
+                        org_id=ctx.org_id,
+                        user_id=recipient_id,
+                        notif_type=NotificationType.CRITICAL_RISK_CUSTOMERS,
+                        title=f"{critical_count} customer(s) now at critical risk",
+                        body=(
+                            f"The latest revenue-at-risk snapshot found {critical_count} "
+                            "customer(s) in the critical risk band."
+                        ),
+                    )
             dto = RevenueRiskDTO.from_entity(snapshot)
             uow.commit()
             return dto
@@ -145,7 +176,7 @@ class RevenueRiskService:
 
     def _compute(
         self, org_id: UUID, session: Session
-    ) -> tuple[Decimal, dict[str, dict[str, float]]]:
+    ) -> tuple[Decimal, dict[str, dict[str, float]], int]:
         predictions = self._churn_predictions(session).latest_per_customer(org_id)
         customers = self._customers(session)
         segment_map = self._memberships(session).customer_segment_map(org_id, SegmentScheme.RFM)
@@ -155,6 +186,7 @@ class RevenueRiskService:
         by_segment: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
         by_band: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
         total = Decimal("0")
+        critical_count = 0
 
         for prediction in predictions:
             customer = customers.get(org_id, prediction.customer_id)
@@ -166,6 +198,8 @@ class RevenueRiskService:
             by_product[customer.product or _UNKNOWN] += at_risk
             by_segment[segment_map.get(customer.id, _UNSEGMENTED)] += at_risk
             by_band[prediction.risk_band.value] += at_risk
+            if prediction.risk_band is RiskBand.CRITICAL:
+                critical_count += 1
 
         breakdown = {
             "region": _floatify(by_region),
@@ -173,7 +207,7 @@ class RevenueRiskService:
             "segment": _floatify(by_segment),
             "band": _floatify(by_band),
         }
-        return total, breakdown
+        return total, breakdown, critical_count
 
 
 def _money(value: Decimal) -> Decimal:
