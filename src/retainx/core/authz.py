@@ -41,6 +41,9 @@ class Permission(StrEnum):
     CLV_RUN = "clv.run"  # train/promote CLV models, run CLV prediction
     REVENUE_RISK_VIEW = "revenue_risk.view"  # view revenue-at-risk dashboard (all roles)
     REVENUE_RISK_RUN = "revenue_risk.run"  # compute a revenue-at-risk snapshot
+    RECOMMENDATION_VIEW = "recommendation.view"  # view recommendations (all roles)
+    RECOMMENDATION_RUN = "recommendation.run"  # generate/accept/dismiss recommendations
+    RULE_MANAGE = "rule.manage"  # view/create/edit/toggle/delete business rules
     SETTINGS_VIEW = "settings.view"  # view org settings (all roles)
     SETTINGS_MANAGE = "settings.manage"  # edit org settings
 
@@ -75,6 +78,14 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     Permission.CLV_RUN: frozenset({Role.ADMIN, Role.ANALYST}),
     Permission.REVENUE_RISK_VIEW: _ALL_ROLES,
     Permission.REVENUE_RISK_RUN: frozenset({Role.ADMIN, Role.ANALYST}),
+    # Section 17.3: "Generate recommendations" -> Admin, Analyst, Campaign
+    # Manager (broader than the other compute actions — this is the CSM's
+    # daily job, UC-07); dashboards visible to all.
+    Permission.RECOMMENDATION_VIEW: _ALL_ROLES,
+    Permission.RECOMMENDATION_RUN: frozenset({Role.ADMIN, Role.ANALYST, Role.CAMPAIGN_MANAGER}),
+    # Section 17.3: "Manage org, users, settings, rules" -> Admin only, both
+    # to view and to edit — rules are not surfaced to any other role.
+    Permission.RULE_MANAGE: frozenset({Role.ADMIN}),
     Permission.SETTINGS_VIEW: _ALL_ROLES,
     # Section 17.3: "Manage org, users, settings, rules" -> Admin.
     Permission.SETTINGS_MANAGE: frozenset({Role.ADMIN}),

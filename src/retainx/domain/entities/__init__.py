@@ -4,6 +4,12 @@ Import every entity module here so ``Base.metadata`` is fully populated for
 Alembic autogeneration and ``create_all`` in tests.
 """
 
+from retainx.domain.entities.action import (
+    ActionCatalog,
+    ActionEffectiveness,
+    BusinessRule,
+    Recommendation,
+)
 from retainx.domain.entities.analytics import FeatureSnapshot, HealthScore
 from retainx.domain.entities.base import Base, OrgScopedMixin, TimestampMixin
 from retainx.domain.entities.customer import Customer
@@ -23,8 +29,11 @@ from retainx.domain.entities.segments import Segment, SegmentMembership
 from retainx.domain.entities.user import Invitation, User, UserSession
 
 __all__ = [
+    "ActionCatalog",
+    "ActionEffectiveness",
     "AuditLog",
     "Base",
+    "BusinessRule",
     "ChurnPrediction",
     "ClvPrediction",
     "Customer",
@@ -39,6 +48,7 @@ __all__ = [
     "Organization",
     "OrgScopedMixin",
     "Payment",
+    "Recommendation",
     "RevenueRiskSnapshot",
     "Segment",
     "SegmentMembership",

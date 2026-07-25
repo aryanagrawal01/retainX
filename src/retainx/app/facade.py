@@ -32,6 +32,11 @@ from retainx.features.auth.schemas import (
     RegisterOrgRequest,
     UserDTO,
 )
+from retainx.features.business_rules.schemas import (
+    BusinessRuleDTO,
+    CreateRuleRequest,
+    UpdateRuleRequest,
+)
 from retainx.features.churn.schemas import (
     ChurnPredictionDTO,
     ModelDTO,
@@ -74,6 +79,7 @@ from retainx.features.organization.schemas import (
     OrganizationDTO,
     UpdateOrgRequest,
 )
+from retainx.features.recommendations.schemas import RecommendationDTO, RecommendationRunDTO
 from retainx.features.revenue_risk.schemas import AtRiskDollarDTO, RevenueRiskDTO
 from retainx.features.root_cause.schemas import CustomerRootCauseDTO, DriverAggregateDTO
 from retainx.features.segmentation.schemas import (
@@ -346,6 +352,50 @@ class AppFacade:
 
     def get_revenue_at_risk_queue(self, ctx: AuthContext, limit: int = 20) -> list[AtRiskDollarDTO]:
         return self._container.revenue_risk_service.get_at_risk_queue(ctx, limit)
+
+    # --- Business rules (M10) -------------------------------------------------
+
+    def list_business_rules(self, ctx: AuthContext) -> list[BusinessRuleDTO]:
+        return self._container.business_rule_service.list_rules(ctx)
+
+    def create_business_rule(self, ctx: AuthContext, req: CreateRuleRequest) -> BusinessRuleDTO:
+        return self._container.business_rule_service.create_rule(ctx, req)
+
+    def update_business_rule(
+        self, ctx: AuthContext, rule_id: UUID, req: UpdateRuleRequest
+    ) -> BusinessRuleDTO:
+        return self._container.business_rule_service.update_rule(ctx, rule_id, req)
+
+    def toggle_business_rule(
+        self, ctx: AuthContext, rule_id: UUID, is_active: bool
+    ) -> BusinessRuleDTO:
+        return self._container.business_rule_service.toggle_rule(ctx, rule_id, is_active)
+
+    def delete_business_rule(self, ctx: AuthContext, rule_id: UUID) -> None:
+        self._container.business_rule_service.delete_rule(ctx, rule_id)
+
+    # --- Recommendations (M10) ------------------------------------------------
+
+    def generate_recommendations_for_customer(
+        self, ctx: AuthContext, customer_id: UUID
+    ) -> list[RecommendationDTO]:
+        return self._container.recommendation_service.generate_for_customer(ctx, customer_id)
+
+    def generate_recommendations_batch(self, ctx: AuthContext) -> RecommendationRunDTO:
+        return self._container.recommendation_service.generate_batch(ctx)
+
+    def accept_recommendation(self, ctx: AuthContext, recommendation_id: UUID) -> RecommendationDTO:
+        return self._container.recommendation_service.accept(ctx, recommendation_id)
+
+    def dismiss_recommendation(
+        self, ctx: AuthContext, recommendation_id: UUID, reason: str
+    ) -> RecommendationDTO:
+        return self._container.recommendation_service.dismiss(ctx, recommendation_id, reason)
+
+    def get_customer_recommendations(
+        self, ctx: AuthContext, customer_id: UUID
+    ) -> list[RecommendationDTO]:
+        return self._container.recommendation_service.get_customer_recommendations(ctx, customer_id)
 
     # --- Settings ------------------------------------------------------------
 

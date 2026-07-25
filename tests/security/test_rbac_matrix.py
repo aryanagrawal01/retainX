@@ -19,8 +19,15 @@ from retainx.core.auth_context import AuthContext
 from retainx.core.authz import PERMISSION_MATRIX, Permission
 from retainx.core.exceptions import PermissionDeniedError
 from retainx.core.pagination import PageRequest
-from retainx.domain.entities import FeatureSnapshot, MlModel
-from retainx.domain.enums import CustomerStatus, ImportEntityType, ModelStatus, ModelType, Role
+from retainx.domain.entities import ChurnPrediction, FeatureSnapshot, MlModel
+from retainx.domain.enums import (
+    CustomerStatus,
+    ImportEntityType,
+    ModelStatus,
+    ModelType,
+    RiskBand,
+    Role,
+)
 from retainx.domain.read_models import CustomerFilter, CustomerUpsert
 from retainx.features.churn.schemas import TrainRequest
 from retainx.features.clv.schemas import ClvTrainRequest
@@ -349,6 +356,49 @@ def _root_cause_org_drivers(h: Harness, ctx: object) -> object:
     return h.root_cause_service.get_org_drivers(cast(AuthContext, ctx))
 
 
+def _seed_recommendable_customer(h: Harness, org_id: object, ext: str = "REC1") -> None:
+    h.customers.upsert_batch(
+        org_id,  # type: ignore[arg-type]
+        [CustomerUpsert(external_customer_id=ext, name=ext, mrr=Decimal("100"))],
+    )
+    customer = h.customers.get_by_external_id(org_id, ext)  # type: ignore[arg-type]
+    assert customer is not None
+    h.churn_predictions.add(
+        ChurnPrediction(
+            id=uuid4(),
+            org_id=org_id,  # type: ignore[arg-type]
+            customer_id=customer.id,
+            model_id=uuid4(),
+            model_version=1,
+            feature_set_version="fs_v1",
+            feature_snapshot_id=uuid4(),
+            scoring_run_id=uuid4(),
+            predicted_at=FIXED_NOW,
+            probability=Decimal("0.7"),
+            predicted_churn=True,
+            risk_band=RiskBand.HIGH,
+            prediction_metadata={},
+            confidence=Decimal("0.6"),
+            shap_values=[],
+            reason_codes=["usage_decline"],
+        )
+    )
+
+
+def _recommendation_generate_batch(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    _seed_recommendable_customer(h, auth.org_id)
+    return h.recommendation_service.generate_batch(auth)
+
+
+def _recommendation_get_customer(h: Harness, ctx: object) -> object:
+    return h.recommendation_service.get_customer_recommendations(cast(AuthContext, ctx), uuid4())
+
+
+def _rule_list(h: Harness, ctx: object) -> object:
+    return h.business_rule_service.list_rules(cast(AuthContext, ctx))
+
+
 GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
     ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
@@ -384,6 +434,17 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("ClvService.get_top_by_retention_value", Permission.CLV_VIEW, _clv_top),
     ("RevenueRiskService.compute_snapshot", Permission.REVENUE_RISK_RUN, _revenue_risk_compute),
     ("RevenueRiskService.get_latest", Permission.REVENUE_RISK_VIEW, _revenue_risk_latest),
+    (
+        "RecommendationService.generate_batch",
+        Permission.RECOMMENDATION_RUN,
+        _recommendation_generate_batch,
+    ),
+    (
+        "RecommendationService.get_customer_recommendations",
+        Permission.RECOMMENDATION_VIEW,
+        _recommendation_get_customer,
+    ),
+    ("BusinessRuleService.list_rules", Permission.RULE_MANAGE, _rule_list),
 ]
 
 
@@ -411,6 +472,11 @@ def test_matrix_matches_architecture_document() -> None:
     assert PERMISSION_MATRIX[Permission.CLV_RUN] == frozenset({Role.ADMIN, Role.ANALYST})
     assert PERMISSION_MATRIX[Permission.REVENUE_RISK_VIEW] == frozenset(Role)
     assert PERMISSION_MATRIX[Permission.REVENUE_RISK_RUN] == frozenset({Role.ADMIN, Role.ANALYST})
+    assert PERMISSION_MATRIX[Permission.RECOMMENDATION_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.RECOMMENDATION_RUN] == frozenset(
+        {Role.ADMIN, Role.ANALYST, Role.CAMPAIGN_MANAGER}
+    )
+    assert PERMISSION_MATRIX[Permission.RULE_MANAGE] == frozenset({Role.ADMIN})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

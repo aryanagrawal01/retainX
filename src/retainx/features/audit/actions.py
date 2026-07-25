@@ -34,6 +34,13 @@ class AuditAction(StrEnum):
     PREDICTIONS_COMPUTED = "predictions.computed"
     CLV_COMPUTED = "clv.computed"
     REVENUE_RISK_COMPUTED = "revenue_risk.computed"
+    RECOMMENDATIONS_GENERATED = "recommendations.generated"
+    RECOMMENDATION_ACCEPTED = "recommendation.accepted"
+    RECOMMENDATION_DISMISSED = "recommendation.dismissed"
+    RULE_CREATED = "rule.created"
+    RULE_UPDATED = "rule.updated"
+    RULE_TOGGLED = "rule.toggled"
+    RULE_DELETED = "rule.deleted"
     SETTINGS_UPDATED = "settings.updated"
 
     PERMISSION_DENIED = "permission.denied"

@@ -202,3 +202,34 @@ class RiskBand(StrEnum):
     MEDIUM = "medium"
     HIGH = "high"
     CRITICAL = "critical"
+
+
+class ActionCategory(StrEnum):
+    """Kinds of retention action in the catalog (ARCHITECTURE.md section 9.5)."""
+
+    OFFER = "offer"
+    TOUCH = "touch"
+    SERVICE = "service"
+    PROGRAM = "program"
+
+
+class RuleEffect(StrEnum):
+    """What a matched business rule does to a recommendation candidate
+    (FR-BRE-01). Persisted in the ``business_rules.effect`` CHECK constraint."""
+
+    BLOCK = "block"
+    CAP_DISCOUNT = "cap_discount"
+    REQUIRE_APPROVAL = "require_approval"
+    FORCE_ESCALATE = "force_escalate"
+
+
+class RecommendationStatus(StrEnum):
+    """Lifecycle of a generated recommendation (FR-REC-01).
+
+    Persisted in the ``recommendations.status`` CHECK constraint.
+    """
+
+    PROPOSED = "proposed"
+    ACCEPTED = "accepted"
+    DISMISSED = "dismissed"
+    SUPERSEDED = "superseded"

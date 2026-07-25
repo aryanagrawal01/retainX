@@ -18,6 +18,7 @@ from retainx.core.time import Clock, SystemClock
 from retainx.domain.interfaces.gateways import FileStore
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.service import AuthService
+from retainx.features.business_rules.service import BusinessRuleService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
 from retainx.features.clv.service import ClvService
@@ -26,6 +27,7 @@ from retainx.features.feature_engineering.service import FeatureEngineeringServi
 from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
+from retainx.features.recommendations.service import RecommendationService
 from retainx.features.revenue_risk.service import RevenueRiskService
 from retainx.features.root_cause.service import RootCauseService
 from retainx.features.segmentation.service import SegmentationService
@@ -34,7 +36,10 @@ from retainx.infrastructure.db.engine import create_db_engine
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork, create_session_factory
 from retainx.infrastructure.file_store import LocalFileStore
 from retainx.infrastructure.repositories import (
+    SqlActionCatalogRepository,
+    SqlActionEffectivenessRepository,
     SqlAuditLogRepository,
+    SqlBusinessRuleRepository,
     SqlChurnPredictionRepository,
     SqlClvPredictionRepository,
     SqlClvTrainingDataRepository,
@@ -49,6 +54,7 @@ from retainx.infrastructure.repositories import (
     SqlMlModelRepository,
     SqlOrganizationRepository,
     SqlOrgSettingsRepository,
+    SqlRecommendationRepository,
     SqlRevenueRiskSnapshotRepository,
     SqlSegmentMembershipRepository,
     SqlSegmentRepository,
@@ -261,6 +267,32 @@ class Container:
             customers=SqlCustomerRepository,
             memberships=SqlSegmentMembershipRepository,
             snapshots=SqlRevenueRiskSnapshotRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def business_rule_service(self) -> BusinessRuleService:
+        return BusinessRuleService(
+            uow_factory=self.unit_of_work,
+            rules=SqlBusinessRuleRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+        )
+
+    @cached_property
+    def recommendation_service(self) -> RecommendationService:
+        return RecommendationService(
+            uow_factory=self.unit_of_work,
+            churn_predictions=SqlChurnPredictionRepository,
+            clv_predictions=SqlClvPredictionRepository,
+            customers=SqlCustomerRepository,
+            memberships=SqlSegmentMembershipRepository,
+            catalog=SqlActionCatalogRepository,
+            rules=SqlBusinessRuleRepository,
+            effectiveness=SqlActionEffectivenessRepository,
+            recommendations=SqlRecommendationRepository,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,

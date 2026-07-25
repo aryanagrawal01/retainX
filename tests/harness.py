@@ -15,6 +15,7 @@ from retainx.domain.enums import Role
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.auth.service import AuthService
+from retainx.features.business_rules.service import BusinessRuleService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
 from retainx.features.clv.service import ClvService
@@ -23,6 +24,7 @@ from retainx.features.feature_engineering.service import FeatureEngineeringServi
 from retainx.features.health.service import HealthService
 from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
+from retainx.features.recommendations.service import RecommendationService
 from retainx.features.revenue_risk.service import RevenueRiskService
 from retainx.features.root_cause.service import RootCauseService
 from retainx.features.segmentation.service import SegmentationService
@@ -36,6 +38,12 @@ from tests.fakes import (
     InMemoryOrganizationRepository,
     InMemorySessionRepository,
     InMemoryUserRepository,
+)
+from tests.fakes_action import (
+    InMemoryActionCatalogRepository,
+    InMemoryActionEffectivenessRepository,
+    InMemoryBusinessRuleRepository,
+    InMemoryRecommendationRepository,
 )
 from tests.fakes_churn import (
     InMemoryChurnPredictionRepository,
@@ -241,6 +249,32 @@ class Harness:
             customers=lambda _s: self.customers,
             memberships=lambda _s: self.segment_memberships,
             snapshots=lambda _s: self.revenue_risk_snapshots,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+        # M10 recommendation / business rules graph.
+        self.action_catalog = InMemoryActionCatalogRepository()
+        self.business_rules = InMemoryBusinessRuleRepository()
+        self.action_effectiveness = InMemoryActionEffectivenessRepository()
+        self.recommendations = InMemoryRecommendationRepository()
+        self.business_rule_service = BusinessRuleService(
+            uow_factory=self.uow_factory,
+            rules=lambda _s: self.business_rules,
+            audit=self.audit,
+            guard=self.guard,
+        )
+        self.recommendation_service = RecommendationService(
+            uow_factory=self.uow_factory,
+            churn_predictions=lambda _s: self.churn_predictions,
+            clv_predictions=lambda _s: self.clv_predictions,
+            customers=lambda _s: self.customers,
+            memberships=lambda _s: self.segment_memberships,
+            catalog=lambda _s: self.action_catalog,
+            rules=lambda _s: self.business_rules,
+            effectiveness=lambda _s: self.action_effectiveness,
+            recommendations=lambda _s: self.recommendations,
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,

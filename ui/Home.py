@@ -132,8 +132,8 @@ def render_workspace(facade: AppFacade, ctx: AuthContext) -> None:
 
     st.divider()
     st.caption(
-        "Milestone 9 of 16 — root-cause explainability, CLV, and revenue at risk. "
-        "Recommendations, campaigns, and the rest of the decision surface come next."
+        "Milestone 10 of 16 — ranked retention recommendations and business rules. "
+        "Campaigns, closed-loop learning, and the rest of the decision surface come next."
     )
 
 

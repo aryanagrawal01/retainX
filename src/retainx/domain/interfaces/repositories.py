@@ -17,7 +17,10 @@ from uuid import UUID
 
 from retainx.core.pagination import Page, PageRequest
 from retainx.domain.entities import (
+    ActionCatalog,
+    ActionEffectiveness,
     AuditLog,
+    BusinessRule,
     ChurnPrediction,
     ClvPrediction,
     Customer,
@@ -29,13 +32,14 @@ from retainx.domain.entities import (
     MlModel,
     Organization,
     OrgSettings,
+    Recommendation,
     RevenueRiskSnapshot,
     Segment,
     SegmentMembership,
     User,
     UserSession,
 )
-from retainx.domain.enums import ModelStatus, ModelType, SegmentScheme
+from retainx.domain.enums import ModelStatus, ModelType, RecommendationStatus, SegmentScheme
 from retainx.domain.read_models import (
     ClvTrainingSnapshotRow,
     CustomerFilter,
@@ -326,3 +330,81 @@ class RevenueRiskSnapshotRepository(Protocol):
     def trend(self, org_id: UUID, since: datetime) -> list[RevenueRiskSnapshot]:
         """Snapshots at or after ``since``, oldest first, for the trend chart."""
         ...
+
+
+class ActionCatalogRepository(Protocol):
+    """The org's retention-action catalog (FR-REC-01), seeded with defaults
+    the first time an org uses the recommendation engine."""
+
+    def add(self, action: ActionCatalog) -> None: ...
+    def get(self, org_id: UUID, action_id: UUID) -> ActionCatalog | None: ...
+    def get_by_code(self, org_id: UUID, code: str) -> ActionCatalog | None: ...
+    def list_active(self, org_id: UUID) -> list[ActionCatalog]: ...
+    def has_any(self, org_id: UUID) -> bool:
+        """Whether this org has ever had the catalog seeded."""
+        ...
+
+
+class BusinessRuleRepository(Protocol):
+    """Org-defined recommendation guardrails (FR-BRE)."""
+
+    def add(self, rule: BusinessRule) -> None: ...
+    def get(self, org_id: UUID, rule_id: UUID) -> BusinessRule | None: ...
+    def list_all(self, org_id: UUID) -> list[BusinessRule]:
+        """Every rule (active and inactive), ordered by priority ascending."""
+        ...
+
+    def list_active_ordered(self, org_id: UUID) -> list[BusinessRule]:
+        """Active rules only, ordered by priority ascending (lower runs first)."""
+        ...
+
+    def update(
+        self,
+        org_id: UUID,
+        rule_id: UUID,
+        *,
+        name: str,
+        priority: int,
+        conditions: list[dict[str, Any]],
+        effect_params: dict[str, Any],
+    ) -> None: ...
+    def set_active(self, org_id: UUID, rule_id: UUID, is_active: bool) -> None: ...
+    def delete(self, org_id: UUID, rule_id: UUID) -> None: ...
+    def has_any(self, org_id: UUID) -> bool:
+        """Whether this org has ever had the default rules seeded."""
+        ...
+
+
+class RecommendationRepository(Protocol):
+    """Generated retention-action recommendations (FR-REC-01/02)."""
+
+    def add_batch(self, recommendations: Sequence[Recommendation]) -> None: ...
+    def get(self, org_id: UUID, recommendation_id: UUID) -> Recommendation | None: ...
+    def latest_for_customer(self, org_id: UUID, customer_id: UUID) -> list[Recommendation]:
+        """The most recent generation's recommendations for one customer,
+        ranked ascending (rank 1 first)."""
+        ...
+
+    def supersede_proposed_for_customer(self, org_id: UUID, customer_id: UUID) -> int:
+        """Mark this customer's still-``proposed`` recommendations
+        ``superseded`` before a fresh batch is generated; returns the count."""
+        ...
+
+    def update_status(
+        self, org_id: UUID, recommendation_id: UUID, status: RecommendationStatus
+    ) -> None: ...
+
+
+class ActionEffectivenessRepository(Protocol):
+    """Per-(action, segment, risk band) Bayesian-smoothed success rate
+    (FR-REC-04, section 16.2). Rows exist only once a campaign outcome has
+    updated them; scoring falls back to the catalog default until then."""
+
+    def get(
+        self,
+        org_id: UUID,
+        action_id: UUID,
+        segment_scheme: str | None,
+        segment_name: str | None,
+        risk_band: str | None,
+    ) -> ActionEffectiveness | None: ...

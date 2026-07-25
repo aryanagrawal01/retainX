@@ -27,29 +27,39 @@ from retainx.app.container import Container
 from retainx.app.facade import AppFacade
 from retainx.core.pagination import PageRequest
 from retainx.domain.entities import (
+    ActionCatalog,
+    BusinessRule,
     ChurnPrediction,
     ClvPrediction,
     Customer,
     MlModel,
+    Recommendation,
     RevenueRiskSnapshot,
 )
 from retainx.domain.enums import (
+    ActionCategory,
     CustomerStatus,
     ModelStatus,
     ModelType,
+    RecommendationStatus,
     RiskBand,
+    RuleEffect,
     SegmentScheme,
 )
 from retainx.domain.read_models import CustomerFilter, CustomerUpsert
 from retainx.features.auth.schemas import RegisterOrgRequest
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork
 from retainx.infrastructure.repositories import (
+    SqlActionCatalogRepository,
+    SqlBusinessRuleRepository,
     SqlChurnPredictionRepository,
     SqlClvPredictionRepository,
     SqlCustomerRepository,
     SqlMlModelRepository,
+    SqlRecommendationRepository,
     SqlRevenueRiskSnapshotRepository,
     SqlSegmentRepository,
+    SqlUserRepository,
 )
 from tests.factories import KNOWN_PASSWORD, unique_email, unique_org_name
 
@@ -75,6 +85,10 @@ _RLS_TABLES = (
     "churn_predictions",
     "clv_predictions",
     "revenue_risk_snapshots",
+    "action_catalog",
+    "business_rules",
+    "recommendations",
+    "action_effectiveness",
 )
 
 
@@ -382,6 +396,174 @@ def _seed_revenue_risk_snapshot(container: Container, org_id: UUID) -> None:
             )
         )
         uow.commit()
+
+
+def _seed_action_catalog(container: Container, org_id: UUID) -> UUID:
+    action = ActionCatalog(
+        id=uuid4(),
+        org_id=org_id,
+        code="email",
+        name="Retention email",
+        category=ActionCategory.TOUCH,
+        default_cost=Decimal("5.00"),
+        default_success_prob=Decimal("0.10000"),
+        parameters_schema={},
+        is_active=True,
+    )
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlActionCatalogRepository(uow.session).add(action)
+        uow.commit()
+    return action.id
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_action_catalog_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_action_catalog(app_container, org_a)
+
+    def count_actions(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM action_catalog")
+            ).scalar_one()
+
+    assert count_actions(None) == 0
+    assert count_actions(org_a) == 1
+    assert count_actions(org_b) == 0
+
+
+def _seed_business_rule(container: Container, org_id: UUID) -> None:
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        admin = SqlUserRepository(uow.session).list_page(org_id, PageRequest()).items[0]
+        SqlBusinessRuleRepository(uow.session).add(
+            BusinessRule(
+                id=uuid4(),
+                org_id=org_id,
+                name="Escalate Platinum accounts",
+                priority=20,
+                conditions=[{"field": "value_tier", "op": "eq", "value": "Platinum"}],
+                effect=RuleEffect.FORCE_ESCALATE,
+                effect_params={},
+                is_active=True,
+                created_by=admin.id,
+            )
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_business_rules_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_business_rule(app_container, org_a)
+
+    def count_rules(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM business_rules")
+            ).scalar_one()
+
+    assert count_rules(None) == 0
+    assert count_rules(org_a) == 1
+    assert count_rules(org_b) == 0
+
+
+def _seed_recommendation(container: Container, org_id: UUID) -> None:
+    action_id = _seed_action_catalog(container, org_id)
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlMlModelRepository(uow.session).add(
+            MlModel(
+                id=uuid4(),
+                org_id=org_id,
+                model_type=ModelType.CHURN,
+                version=1,
+                algorithm="logistic_regression",
+                status=ModelStatus.PRODUCTION,
+                feature_set_version="fs_v1",
+                hyperparameters={},
+                metrics={},
+                training_rows=600,
+                training_data_hash="d" * 64,
+                artifact_path="p",
+                trained_by=None,
+                trained_at=NOW,
+            )
+        )
+        uow.session.flush()
+        model_id = uow.session.execute(
+            text("SELECT id FROM ml_models WHERE org_id = :o"), {"o": org_id}
+        ).scalar_one()
+        prediction = ChurnPrediction(
+            id=uuid4(),
+            org_id=org_id,
+            customer_id=uuid4(),
+            model_id=model_id,
+            model_version=1,
+            feature_set_version="fs_v1",
+            feature_snapshot_id=uuid4(),
+            scoring_run_id=uuid4(),
+            predicted_at=NOW,
+            probability=Decimal("0.9"),
+            predicted_churn=True,
+            risk_band=RiskBand.CRITICAL,
+            prediction_metadata={},
+        )
+        SqlChurnPredictionRepository(uow.session).add(prediction)
+        uow.session.flush()
+        SqlRecommendationRepository(uow.session).add_batch(
+            [
+                Recommendation(
+                    id=uuid4(),
+                    org_id=org_id,
+                    customer_id=prediction.customer_id,
+                    churn_prediction_id=prediction.id,
+                    action_id=action_id,
+                    rank=1,
+                    rationale="test",
+                    reason_codes=["usage_decline"],
+                    success_probability=Decimal("0.10000"),
+                    estimated_cost=Decimal("5.00"),
+                    expected_value_saved=Decimal("0.00"),
+                    applied_rules=[],
+                    status=RecommendationStatus.PROPOSED,
+                    generated_at=NOW,
+                )
+            ]
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_recommendations_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_recommendation(app_container, org_a)
+
+    def count_recs(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM recommendations")
+            ).scalar_one()
+
+    assert count_recs(None) == 0
+    assert count_recs(org_a) == 1
+    assert count_recs(org_b) == 0
 
 
 @pytest.mark.usefixtures("probe_role")

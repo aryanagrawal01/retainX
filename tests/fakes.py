@@ -18,6 +18,17 @@ from retainx.domain.entities import AuditLog, Invitation, Organization, User, Us
 from retainx.domain.enums import Role
 
 
+class _FakeSession:
+    """Stands in for a real ``Session``: fake repo factories ignore it
+    entirely, but service code may still call ``session.flush()`` between a
+    same-transaction write and read (real sessions are not autoflushed —
+    infrastructure/db/session.py), so that one method must be a safe no-op
+    rather than raising on a bare ``None``."""
+
+    def flush(self) -> None:
+        return None
+
+
 class FakeUnitOfWork:
     def __init__(self) -> None:
         self.committed = False
@@ -27,8 +38,7 @@ class FakeUnitOfWork:
 
     @property
     def session(self) -> Session:
-        # Fake repo factories ignore the session argument entirely.
-        return cast(Session, None)
+        return cast(Session, _FakeSession())
 
     def __enter__(self) -> Self:
         self.entered = True

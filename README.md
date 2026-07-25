@@ -45,9 +45,10 @@ committed as a reviewable unit.
 | M7 — Churn model training | As-of training-set assembly (leakage-safe, censored), deterministic numpy pipeline (Logistic Regression + gradient-boosted trees), isotonic/Platt calibration, full evaluation (ROC-AUC/PR-AUC/Brier/…), and a versioned model registry with promotion (exactly one production model per type) | ✅ complete |
 | M8 — Churn scoring & predictions | Load the production model and score customers from their latest compatible feature snapshots (never recomputed); versioned, append-only predictions with probability, predicted class, and risk band; deterministic + idempotent batch scoring; per-customer view and an org-level risk dashboard | ✅ complete |
 | M9 — Root cause, CLV & revenue at risk | Deterministic SHAP-style attribution (exact for LogReg, Saabas path attribution for GBT) mapped to a 6-code business taxonomy, plus a confidence score, stored on every prediction; CLV via a gradient-boosted regressor with an always-available heuristic fallback (retention value = CLV × churn probability); org-wide MRR/ARR at risk with region/product/segment/band breakdowns, trend history, and a dollar-ranked at-risk queue | ✅ complete |
-| M10–M16 | Recommendations, business rules, campaigns, closed-loop learning, ROI simulator, dashboards, copilot, reporting, hardening | planned |
+| M10 — Recommendations & business rules | Reason-code → action affinity map over an org-seeded action catalog; Bayesian-smoothed success probability (regresses to the catalog prior until real outcomes exist); expected-net-value ranking (top 3); declarative business rules (block/cap/require-approval/escalate) evaluated in priority order with every match recorded; accept/dismiss workflow | ✅ complete |
+| M11–M16 | Campaigns, closed-loop learning, ROI simulator, dashboards, copilot, reporting, hardening | planned |
 
-Concretely, at the M9 checkpoint you can:
+Concretely, at the M10 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -91,12 +92,21 @@ Concretely, at the M9 checkpoint you can:
 - See total revenue at risk — MRR/ARR exposure summed from every customer's
   MRR × churn probability, broken down by region, product, RFM segment, and
   risk band, with trend history and a dollar-ranked at-risk queue.
+- Get ranked retention recommendations per at-risk customer — candidates from
+  a reason-code → action affinity map, scored by Bayesian-smoothed success
+  probability × retention value minus cost, filtered through your business
+  rules (every match recorded), top 3 kept with a plain-language rationale.
+  Accept or dismiss each one; regenerating supersedes the previous batch.
+- Manage business rules (Admin) — declarative block/cap-discount/require-
+  approval/force-escalate guardrails evaluated in priority order, with three
+  built-in defaults (cap low-value discounts, escalate Platinum, VIP approval)
+  seeded per org and fully editable.
 
-Recommendations, business rules, campaigns, closed-loop learning, the ROI
-simulator, and the rest of the decision/action surface are **not built yet**
-— those are milestones 10–16. The platform, security model, data pipeline,
-feature layer, health engine, segmentation, and churn/CLV/root-cause/
-revenue-risk analytics that feed them are.
+Campaigns, closed-loop learning, the ROI simulator, and the rest of the
+decision surface are **not built yet** — those are milestones 11–16. The
+platform, security model, data pipeline, feature layer, health engine,
+segmentation, churn/CLV/root-cause/revenue-risk analytics, and now
+recommendations that feed the eventual campaign flow are.
 
 ---
 
@@ -425,7 +435,6 @@ machine, and a `service` that ties them together and drives the
 The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M10** Recommendation engine + business rules
 - **M11** Campaigns + closed-loop learning
 - **M12** ROI simulator
 - **M13** Executive/analyst dashboards + customer 360

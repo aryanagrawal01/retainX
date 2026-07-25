@@ -26,16 +26,19 @@ from retainx.domain.enums import (
     ModelType,
     RiskBand,
     Role,
+    RuleEffect,
     SegmentScheme,
 )
-from retainx.domain.read_models import CustomerFilter
+from retainx.domain.read_models import CustomerFilter, CustomerUpsert
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
+from retainx.features.business_rules.schemas import CreateRuleRequest
 from retainx.features.organization.schemas import InviteUserRequest
 from retainx.features.settings.schemas import UpdateHealthSettingsRequest
 from retainx.infrastructure.repositories import (
     SqlAuditLogRepository,
     SqlChurnPredictionRepository,
     SqlClvPredictionRepository,
+    SqlCustomerRepository,
     SqlInvitationRepository,
     SqlMlModelRepository,
     SqlRevenueRiskSnapshotRepository,
@@ -431,6 +434,83 @@ class TestServiceScoping:
         assert app_facade.get_latest_revenue_risk(ctx_a) is None
         assert app_facade.get_revenue_risk_trend(ctx_a) == []
         assert app_facade.get_revenue_at_risk_queue(ctx_a) == []
+
+    def test_recommendations_and_rules_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        app_facade.create_business_rule(
+            ctx_b,
+            CreateRuleRequest(
+                name="B-only rule",
+                priority=1,
+                conditions=[{"field": "risk_band", "op": "eq", "value": "low"}],
+                effect=RuleEffect.BLOCK,
+            ),
+        )
+        model = MlModel(
+            id=uuid4(),
+            org_id=ctx_b.org_id,
+            model_type=ModelType.CHURN,
+            version=1,
+            algorithm="logistic_regression",
+            status=ModelStatus.PRODUCTION,
+            feature_set_version="fs_v1",
+            hyperparameters={},
+            metrics={},
+            training_rows=600,
+            training_data_hash="e" * 64,
+            artifact_path="p",
+            trained_by=None,
+            trained_at=datetime(2026, 7, 20, tzinfo=UTC),
+        )
+        with app_container.unit_of_work() as uow:
+            uow.bind_org(ctx_b.org_id)
+            SqlCustomerRepository(uow.session).upsert_batch(
+                ctx_b.org_id,
+                [CustomerUpsert(external_customer_id="B1", name="Beta", mrr=Decimal("100"))],
+            )
+            uow.session.flush()  # sessions are not autoflushed (session.py)
+            customer_b_row = SqlCustomerRepository(uow.session).get_by_external_id(
+                ctx_b.org_id, "B1"
+            )
+            assert customer_b_row is not None
+            customer_b = customer_b_row.id
+            SqlMlModelRepository(uow.session).add(model)
+            uow.session.flush()
+            SqlChurnPredictionRepository(uow.session).add(
+                ChurnPrediction(
+                    id=uuid4(),
+                    org_id=ctx_b.org_id,
+                    customer_id=customer_b,
+                    model_id=model.id,
+                    model_version=1,
+                    feature_set_version="fs_v1",
+                    feature_snapshot_id=uuid4(),
+                    scoring_run_id=uuid4(),
+                    predicted_at=datetime(2026, 7, 20, tzinfo=UTC),
+                    probability=Decimal("0.9"),
+                    predicted_churn=True,
+                    risk_band=RiskBand.CRITICAL,
+                    prediction_metadata={},
+                    confidence=Decimal("0.8"),
+                    shap_values=[],
+                    reason_codes=["usage_decline"],
+                )
+            )
+            uow.commit()
+        recs_b = app_facade.generate_recommendations_for_customer(ctx_b, customer_b)
+        assert len(recs_b) > 0
+
+        # Org A never sees org B's custom rule, recommendations, or actions.
+        rules_a = app_facade.list_business_rules(ctx_a)
+        assert all(r.name != "B-only rule" for r in rules_a)
+        assert app_facade.get_customer_recommendations(ctx_a, customer_b) == []
+        with pytest.raises(NotFoundError):
+            app_facade.accept_recommendation(ctx_a, recs_b[0].id)
 
 
 class TestTenantGucPlumbing:
