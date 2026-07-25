@@ -34,6 +34,7 @@ from retainx.features.campaigns.schemas import CohortFilterDTO, CreateCampaignRe
 from retainx.features.churn.schemas import TrainRequest
 from retainx.features.clv.schemas import ClvTrainRequest
 from retainx.features.organization.schemas import InviteUserRequest, UpdateOrgRequest
+from retainx.features.roi.schemas import ScenarioRequest
 from tests.factories import FIXED_NOW, unique_email
 from tests.harness import Harness
 
@@ -454,6 +455,20 @@ def _campaign_list(h: Harness, ctx: object) -> object:
     return h.campaign_service.list_campaigns(cast(AuthContext, ctx), PageRequest())
 
 
+def _roi_simulate(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    _seed_action_catalog(h, auth.org_id)
+    return h.roi_simulator_service.simulate(
+        auth,
+        ScenarioRequest(
+            action_code="email",
+            cohort_filter=CohortFilterDTO(),
+            cost_per_customer=Decimal("10"),
+            expected_uplift=0.1,
+        ),
+    )
+
+
 GUARDED_CALLS: list[GuardedCall] = [
     ("OrganizationService.get_org", Permission.ORG_VIEW, _get_org),
     ("OrganizationService.update_org", Permission.ORG_MANAGE, _update_org),
@@ -503,6 +518,7 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("CampaignService.create_campaign", Permission.CAMPAIGN_MANAGE, _campaign_create),
     ("CampaignService.approve", Permission.CAMPAIGN_APPROVE, _campaign_approve),
     ("CampaignService.list_campaigns", Permission.CAMPAIGN_VIEW, _campaign_list),
+    ("RoiSimulatorService.simulate", Permission.ROI_SIMULATE, _roi_simulate),
 ]
 
 
@@ -540,6 +556,9 @@ def test_matrix_matches_architecture_document() -> None:
         {Role.ADMIN, Role.CAMPAIGN_MANAGER}
     )
     assert PERMISSION_MATRIX[Permission.CAMPAIGN_APPROVE] == frozenset({Role.ADMIN, Role.EXECUTIVE})
+    assert PERMISSION_MATRIX[Permission.ROI_SIMULATE] == frozenset(
+        {Role.ADMIN, Role.EXECUTIVE, Role.ANALYST, Role.CAMPAIGN_MANAGER}
+    )
 
 
 def test_every_permission_is_in_the_matrix() -> None:

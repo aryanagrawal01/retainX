@@ -89,6 +89,12 @@ from retainx.features.organization.schemas import (
 )
 from retainx.features.recommendations.schemas import RecommendationDTO, RecommendationRunDTO
 from retainx.features.revenue_risk.schemas import AtRiskDollarDTO, RevenueRiskDTO
+from retainx.features.roi.schemas import (
+    ScenarioComparisonDTO,
+    ScenarioDTO,
+    ScenarioRequest,
+    ScenarioResultDTO,
+)
 from retainx.features.root_cause.schemas import CustomerRootCauseDTO, DriverAggregateDTO
 from retainx.features.segmentation.schemas import (
     CustomerSegmentsDTO,
@@ -457,6 +463,27 @@ class AppFacade:
         self, ctx: AuthContext, campaign_id: UUID
     ) -> CampaignPerformanceDTO:
         return self._container.campaign_service.get_performance(ctx, campaign_id)
+
+    # --- ROI simulator (M12) ---------------------------------------------------
+
+    def simulate_roi(self, ctx: AuthContext, req: ScenarioRequest) -> ScenarioResultDTO:
+        return self._container.roi_simulator_service.simulate(ctx, req)
+
+    def save_roi_scenario(
+        self, ctx: AuthContext, name: str, req: ScenarioRequest, result: ScenarioResultDTO
+    ) -> ScenarioDTO:
+        return self._container.roi_simulator_service.save_scenario(ctx, name, req, result)
+
+    def list_roi_scenarios(self, ctx: AuthContext) -> list[ScenarioDTO]:
+        return self._container.roi_simulator_service.list_scenarios(ctx)
+
+    def compare_roi_scenarios(
+        self, ctx: AuthContext, scenario_ids: list[UUID]
+    ) -> ScenarioComparisonDTO:
+        return self._container.roi_simulator_service.compare(ctx, scenario_ids)
+
+    def convert_scenario_to_campaign(self, ctx: AuthContext, scenario_id: UUID) -> CampaignDTO:
+        return self._container.roi_simulator_service.to_campaign(ctx, scenario_id)
 
     # --- Settings ------------------------------------------------------------
 

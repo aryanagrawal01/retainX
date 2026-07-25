@@ -11,7 +11,7 @@ The architecture is fixed up front in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 committed as a reviewable unit.
 
 - **Tech:** Python 3.12, PostgreSQL 16, SQLAlchemy 2.0, Streamlit, pandas, Docker
-- **Tests:** 950+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
+- **Tests:** 980+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
 - **Quality gates:** Black, Ruff, MyPy `--strict`, pytest — all enforced in CI
 
 ---
@@ -47,9 +47,10 @@ committed as a reviewable unit.
 | M9 — Root cause, CLV & revenue at risk | Deterministic SHAP-style attribution (exact for LogReg, Saabas path attribution for GBT) mapped to a 6-code business taxonomy, plus a confidence score, stored on every prediction; CLV via a gradient-boosted regressor with an always-available heuristic fallback (retention value = CLV × churn probability); org-wide MRR/ARR at risk with region/product/segment/band breakdowns, trend history, and a dollar-ranked at-risk queue | ✅ complete |
 | M10 — Recommendations & business rules | Reason-code → action affinity map over an org-seeded action catalog; Bayesian-smoothed success probability (regresses to the catalog prior until real outcomes exist); expected-net-value ranking (top 3); declarative business rules (block/cap/require-approval/escalate) evaluated in priority order with every match recorded; accept/dismiss workflow | ✅ complete |
 | M11 — Campaigns & closed-loop learning | Campaign lifecycle (draft → pending approval → approved/rejected → active → completed/cancelled → archived) with cohort resolution and frozen per-member baselines; contact/outcome tracking with realized retention lift, ROI, and cost-per-retained; outcomes update `action_effectiveness` Bayesian rates read by the next recommendation run *and* label the customer for the next model retraining run | ✅ complete |
-| M12–M16 | ROI simulator, dashboards, copilot, reporting, hardening | planned |
+| M12 — ROI simulator | What-if scenarios for a cohort + action: three-band (pessimistic/expected/optimistic) cost, expected customers retained, revenue saved, net gain, ROI %, and break-even uplift; uplift defaults from historical action-effectiveness data or an explicit override; save/list/compare scenarios; convert a saved scenario straight into a draft campaign carrying full provenance | ✅ complete |
+| M13–M16 | Dashboards, copilot, reporting, hardening | planned |
 
-Concretely, at the M11 checkpoint you can:
+Concretely, at the M12 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -120,12 +121,23 @@ Concretely, at the M11 checkpoint you can:
 - See realized campaign performance — contacted/retained/churned/pending
   counts, observed vs. expected retention rate and lift, revenue saved, and
   realized ROI / cost per retained customer.
+- Simulate a retention campaign before building it — pick an action and a
+  cohort filter, get pessimistic/expected/optimistic estimates of cost,
+  expected customers retained, revenue saved, net gain, ROI, and the
+  break-even uplift; the uplift itself defaults from the action's historical
+  effectiveness (or override it to explore a hypothesis).
+- Save a scenario, list your saved scenarios, and compare several side by
+  side.
+- Convert a saved scenario straight into a draft campaign — the action,
+  cohort filter, and cost per customer carry over, the budget seeds from the
+  scenario's expected campaign cost, and the campaign remembers which
+  scenario it came from.
 
-The ROI simulator, dashboards, copilot, and the rest of the decision surface
-are **not built yet** — those are milestones 12–16. The platform, security
-model, data pipeline, feature layer, health engine, segmentation,
-churn/CLV/root-cause/revenue-risk analytics, recommendations, and now
-campaigns with closed-loop learning are.
+Dashboards, the AI copilot, and the rest of the decision surface are **not
+built yet** — those are milestones 13–16. The platform, security model, data
+pipeline, feature layer, health engine, segmentation,
+churn/CLV/root-cause/revenue-risk analytics, recommendations, campaigns with
+closed-loop learning, and now the ROI simulator are.
 
 ---
 
@@ -454,7 +466,6 @@ machine, and a `service` that ties them together and drives the
 The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M12** ROI simulator
 - **M13** Executive/analyst dashboards + customer 360
 - **M14** AI business copilot (grounded, no fabricated numbers)
 - **M15** Notifications, PDF reports, audit viewer

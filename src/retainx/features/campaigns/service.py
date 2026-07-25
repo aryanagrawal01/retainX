@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from retainx.core.auth_context import AuthContext
 from retainx.core.authz import AccessGuard, Permission
 from retainx.core.exceptions import NotFoundError
-from retainx.core.pagination import MAX_PAGE_SIZE, Page, PageRequest
+from retainx.core.pagination import Page, PageRequest
 from retainx.core.time import Clock
 from retainx.domain.entities import ActionCatalog, Campaign, CampaignMember, Customer
 from retainx.domain.enums import CampaignOutcome, CampaignStatus, CustomerStatus, SegmentScheme
@@ -49,18 +49,17 @@ from retainx.features.campaigns.schemas import (
     CreateCampaignRequest,
 )
 from retainx.features.churn.scoring import risk_band
+from retainx.features.customers.cohort import resolve_cohort
 from retainx.features.segmentation.lookup import customer_value_tier
 
 CampaignRepoFactory = Callable[[Session], CampaignRepository]
 MemberRepoFactory = Callable[[Session], CampaignMemberRepository]
 CustomerRepoFactory = Callable[[Session], CustomerRepository]
+
 ChurnPredictionRepoFactory = Callable[[Session], ChurnPredictionRepository]
 CatalogRepoFactory = Callable[[Session], ActionCatalogRepository]
 EffectivenessRepoFactory = Callable[[Session], ActionEffectivenessRepository]
 MembershipRepoFactory = Callable[[Session], SegmentMembershipRepository]
-
-# Cohort resolution walks pages at the API's own cap (PageRequest.MAX_PAGE_SIZE).
-_COHORT_PAGE_SIZE = MAX_PAGE_SIZE
 
 
 class CampaignService:
@@ -99,21 +98,8 @@ class CampaignService:
             action = self._catalog(uow.session).get_by_code(ctx.org_id, req.action_code)
             if action is None:
                 raise NotFoundError("ActionCatalog", req.action_code)
-            campaign = Campaign(
-                id=uuid4(),
-                org_id=ctx.org_id,
-                name=req.name,
-                objective=req.objective,
-                action_id=action.id,
-                action_params=req.action_params,
-                cohort_filter=req.cohort_filter.model_dump(mode="json"),
-                budget=req.budget,
-                cost_per_customer=req.cost_per_customer,
-                status=CampaignStatus.DRAFT,
-                owner_id=ctx.user_id,
-                starts_at=req.starts_at,
-                ends_at=req.ends_at,
-                observation_window_days=req.observation_window_days,
+            campaign = build_campaign(
+                org_id=ctx.org_id, owner_id=ctx.user_id, action_id=action.id, req=req
             )
             self._campaigns(uow.session).add(campaign)
             self._audit.record_in(
@@ -126,7 +112,7 @@ class CampaignService:
                 detail={"name": campaign.name, "action_code": req.action_code},
             )
             uow.commit()
-            return _to_dto(campaign, action, member_count=0)
+            return campaign_to_dto(campaign, action, member_count=0)
 
     def submit_for_approval(self, ctx: AuthContext, campaign_id: UUID) -> CampaignDTO:
         return self._transition(
@@ -186,7 +172,7 @@ class CampaignService:
             )
             customers_repo = self._customers(uow.session)
             churn_repo = self._churn_predictions(uow.session)
-            cohort = list(self._resolve_cohort(customers_repo, ctx.org_id, cohort_filter))
+            cohort = resolve_cohort(customers_repo, ctx.org_id, cohort_filter)
 
             now = self._clock.now()
             enrolled: list[CampaignMember] = []
@@ -220,7 +206,7 @@ class CampaignService:
             )
             action = self._catalog(uow.session).get(ctx.org_id, campaign.action_id)
             assert action is not None
-            dto = _to_dto(campaign, action, member_count=len(enrolled))
+            dto = campaign_to_dto(campaign, action, member_count=len(enrolled))
             uow.commit()
             return dto
 
@@ -336,7 +322,7 @@ class CampaignService:
             member_count = len(
                 self._members(uow.session).list_for_campaign(ctx.org_id, campaign_id)
             )
-            return _to_dto(campaign, action, member_count=member_count)
+            return campaign_to_dto(campaign, action, member_count=member_count)
 
     def list_campaigns(
         self, ctx: AuthContext, page: PageRequest, status: CampaignStatus | None = None
@@ -352,7 +338,7 @@ class CampaignService:
                 action = catalog_repo.get(ctx.org_id, campaign.action_id)
                 assert action is not None
                 count = len(members_repo.list_for_campaign(ctx.org_id, campaign.id))
-                items.append(_to_dto(campaign, action, member_count=count))
+                items.append(campaign_to_dto(campaign, action, member_count=count))
             return Page.build(items=items, total=result.total, request=page)
 
     def list_members(self, ctx: AuthContext, campaign_id: UUID) -> list[CampaignMemberDTO]:
@@ -400,24 +386,6 @@ class CampaignService:
 
     # --- Internals -----------------------------------------------------------
 
-    @staticmethod
-    def _resolve_cohort(
-        customers_repo: CustomerRepository, org_id: UUID, cohort_filter: CustomerFilter
-    ) -> list[Customer]:
-        """Every customer matching the cohort filter, walking pages at the
-        API's own size cap (``PageRequest`` rejects anything larger)."""
-        items: list[Customer] = []
-        page_number = 1
-        while True:
-            page = customers_repo.search(
-                org_id, cohort_filter, PageRequest(page=page_number, page_size=_COHORT_PAGE_SIZE)
-            )
-            items.extend(page.items)
-            if len(items) >= page.total or not page.items:
-                break
-            page_number += 1
-        return items
-
     def _transition(
         self,
         ctx: AuthContext,
@@ -456,7 +424,7 @@ class CampaignService:
             member_count = len(
                 self._members(uow.session).list_for_campaign(ctx.org_id, campaign.id)
             )
-            dto = _to_dto(campaign, action, member_count=member_count)
+            dto = campaign_to_dto(campaign, action, member_count=member_count)
             uow.commit()
             return dto
 
@@ -510,7 +478,33 @@ def _apply_outcome_label(customer: Customer, outcome: CampaignOutcome, now: date
         customer.churned_at = now.date()
 
 
-def _to_dto(campaign: Campaign, action: ActionCatalog, *, member_count: int) -> CampaignDTO:
+def build_campaign(
+    *, org_id: UUID, owner_id: UUID, action_id: UUID, req: CreateCampaignRequest
+) -> Campaign:
+    """Pure entity construction, shared by ``create_campaign`` and the ROI
+    simulator's ``to_campaign`` (M12) — each opens its own unit of work and
+    calls this rather than one service calling the other (ARCHITECTURE.md
+    section 13.4: exactly one transaction per use case)."""
+    return Campaign(
+        id=uuid4(),
+        org_id=org_id,
+        name=req.name,
+        objective=req.objective,
+        action_id=action_id,
+        action_params=req.action_params,
+        cohort_filter=req.cohort_filter.model_dump(mode="json"),
+        budget=req.budget,
+        cost_per_customer=req.cost_per_customer,
+        status=CampaignStatus.DRAFT,
+        owner_id=owner_id,
+        starts_at=req.starts_at,
+        ends_at=req.ends_at,
+        observation_window_days=req.observation_window_days,
+        simulation_id=req.simulation_id,
+    )
+
+
+def campaign_to_dto(campaign: Campaign, action: ActionCatalog, *, member_count: int) -> CampaignDTO:
     return CampaignDTO(
         id=campaign.id,
         name=campaign.name,
@@ -528,6 +522,7 @@ def _to_dto(campaign: Campaign, action: ActionCatalog, *, member_count: int) -> 
         starts_at=campaign.starts_at,
         ends_at=campaign.ends_at,
         observation_window_days=campaign.observation_window_days,
+        simulation_id=campaign.simulation_id,
         member_count=member_count,
         created_at=campaign.created_at,
     )

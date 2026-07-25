@@ -196,6 +196,16 @@ class SqlActionEffectivenessRepository(OrgScopedRepository[ActionEffectiveness])
             )
         ).scalar_one_or_none()
 
+    def list_for_action(self, org_id: UUID, action_id: UUID) -> list[ActionEffectiveness]:
+        rows = (
+            self._session.execute(
+                self._scoped(org_id).where(ActionEffectiveness.action_id == action_id)
+            )
+            .scalars()
+            .all()
+        )
+        return list(rows)
+
     def record_outcome(
         self,
         org_id: UUID,

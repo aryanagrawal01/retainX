@@ -154,6 +154,9 @@ class InMemoryActionEffectivenessRepository:
             None,
         )
 
+    def list_for_action(self, org_id: UUID, action_id: UUID) -> list[ActionEffectiveness]:
+        return [e for e in self.rows if e.org_id == org_id and e.action_id == action_id]
+
     def record_outcome(
         self,
         org_id: UUID,

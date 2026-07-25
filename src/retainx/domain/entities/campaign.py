@@ -1,9 +1,9 @@
 """Campaign entities: campaigns and their per-customer membership
 (ARCHITECTURE.md section 9.5, FR-CAM/FR-CLL).
 
-``campaigns.simulation_id`` (provenance back to a saved ROI scenario) is
-deferred to M12's migration — ``roi_scenarios`` does not exist yet
-(incremental-column pattern, ADR-0006).
+``simulation_id`` (provenance back to a saved ROI scenario, M12) was added by
+migration 0019 after ``roi_scenarios`` existed (incremental-column pattern,
+ADR-0006).
 """
 
 from __future__ import annotations
@@ -75,6 +75,9 @@ class Campaign(OrgScopedMixin, TimestampMixin, Base):
     ends_at: Mapped[date | None] = mapped_column(Date)
     observation_window_days: Mapped[int] = mapped_column(
         Integer, nullable=False, default=DEFAULT_OBSERVATION_WINDOW_DAYS
+    )
+    simulation_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("roi_scenarios.id"), nullable=True
     )
 
     __table_args__ = (Index("ix_campaigns_org_status", "org_id", "status"),)

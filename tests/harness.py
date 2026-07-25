@@ -27,6 +27,7 @@ from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
 from retainx.features.recommendations.service import RecommendationService
 from retainx.features.revenue_risk.service import RevenueRiskService
+from retainx.features.roi.service import RoiSimulatorService
 from retainx.features.root_cause.service import RootCauseService
 from retainx.features.segmentation.service import SegmentationService
 from retainx.features.settings.service import SettingsService
@@ -69,6 +70,7 @@ from tests.fakes_imports import (
     InMemoryImportJobRepository,
 )
 from tests.fakes_risk import InMemoryRevenueRiskSnapshotRepository
+from tests.fakes_roi import InMemoryRoiScenarioRepository
 from tests.fakes_segments import (
     InMemorySegmentMembershipRepository,
     InMemorySegmentRepository,
@@ -294,6 +296,21 @@ class Harness:
             catalog=lambda _s: self.action_catalog,
             effectiveness=lambda _s: self.action_effectiveness,
             memberships=lambda _s: self.segment_memberships,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+        # M12 ROI simulator graph.
+        self.roi_scenarios = InMemoryRoiScenarioRepository()
+        self.roi_simulator_service = RoiSimulatorService(
+            uow_factory=self.uow_factory,
+            scenarios=lambda _s: self.roi_scenarios,
+            campaigns=lambda _s: self.campaigns,
+            customers=lambda _s: self.customers,
+            churn_predictions=lambda _s: self.churn_predictions,
+            catalog=lambda _s: self.action_catalog,
+            effectiveness=lambda _s: self.action_effectiveness,
             audit=self.audit,
             guard=self.guard,
             clock=self.clock,

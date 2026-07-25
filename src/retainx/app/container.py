@@ -30,6 +30,7 @@ from retainx.features.imports.service import ImportService
 from retainx.features.organization.service import OrganizationService
 from retainx.features.recommendations.service import RecommendationService
 from retainx.features.revenue_risk.service import RevenueRiskService
+from retainx.features.roi.service import RoiSimulatorService
 from retainx.features.root_cause.service import RootCauseService
 from retainx.features.segmentation.service import SegmentationService
 from retainx.features.settings.service import SettingsService
@@ -59,6 +60,7 @@ from retainx.infrastructure.repositories import (
     SqlOrgSettingsRepository,
     SqlRecommendationRepository,
     SqlRevenueRiskSnapshotRepository,
+    SqlRoiScenarioRepository,
     SqlSegmentMembershipRepository,
     SqlSegmentRepository,
     SqlSessionRepository,
@@ -312,6 +314,21 @@ class Container:
             catalog=SqlActionCatalogRepository,
             effectiveness=SqlActionEffectivenessRepository,
             memberships=SqlSegmentMembershipRepository,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def roi_simulator_service(self) -> RoiSimulatorService:
+        return RoiSimulatorService(
+            uow_factory=self.unit_of_work,
+            scenarios=SqlRoiScenarioRepository,
+            campaigns=SqlCampaignRepository,
+            customers=SqlCustomerRepository,
+            churn_predictions=SqlChurnPredictionRepository,
+            catalog=SqlActionCatalogRepository,
+            effectiveness=SqlActionEffectivenessRepository,
             audit=self.audit_writer,
             guard=self.guard,
             clock=self.clock,

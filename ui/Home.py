@@ -132,9 +132,9 @@ def render_workspace(facade: AppFacade, ctx: AuthContext) -> None:
 
     st.divider()
     st.caption(
-        "Milestone 11 of 16 — campaigns with approval workflows and closed-loop "
-        "learning. ROI simulation, dashboards, and the rest of the decision "
-        "surface come next."
+        "Milestone 12 of 16 — ROI simulator with three-band estimates and "
+        "scenario-to-campaign conversion. Dashboards, copilot, and the rest "
+        "of the decision surface come next."
     )
 
 

@@ -37,6 +37,7 @@ from retainx.domain.entities import (
     MlModel,
     Recommendation,
     RevenueRiskSnapshot,
+    RoiScenario,
 )
 from retainx.domain.enums import (
     ActionCategory,
@@ -64,6 +65,7 @@ from retainx.infrastructure.repositories import (
     SqlMlModelRepository,
     SqlRecommendationRepository,
     SqlRevenueRiskSnapshotRepository,
+    SqlRoiScenarioRepository,
     SqlSegmentRepository,
     SqlUserRepository,
 )
@@ -97,6 +99,7 @@ _RLS_TABLES = (
     "action_effectiveness",
     "campaigns",
     "campaign_members",
+    "roi_scenarios",
 )
 
 
@@ -691,3 +694,41 @@ def test_campaign_members_rls_scopes_to_bound_org(
     assert count_members(None) == 0
     assert count_members(org_a) == 1
     assert count_members(org_b) == 0
+
+
+def _seed_roi_scenario(container: Container, org_id: UUID) -> None:
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        owner = SqlUserRepository(uow.session).list_page(org_id, PageRequest()).items[0]
+        SqlRoiScenarioRepository(uow.session).add(
+            RoiScenario(
+                id=uuid4(),
+                org_id=org_id,
+                name="Scenario",
+                created_by=owner.id,
+                inputs={"action_code": "email"},
+                results={"cohort_size": 0},
+            )
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_roi_scenarios_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_roi_scenario(app_container, org_a)
+
+    def count_scenarios(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM roi_scenarios")
+            ).scalar_one()
+
+    assert count_scenarios(None) == 0
+    assert count_scenarios(org_a) == 1
+    assert count_scenarios(org_b) == 0

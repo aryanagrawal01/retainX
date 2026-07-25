@@ -1742,9 +1742,9 @@ Sixteen milestones. Each is independently testable with explicit exit criteria; 
 *Scope:* campaign lifecycle + approval workflow; cohort builder; member baseline freezing; contact/outcome recording + bulk outcome import; realized ROI computation; action_effectiveness Bayesian updates; outcomes labeled onto `customers.churned_at`/`status` for future retraining (FR-CLL-04); Campaigns UI. The retraining-recommended *notification* itself is deferred to M15, which is where the notification center and its emission points (including "training") are built — M11 guarantees the label exists the moment an outcome is recorded, not that a notification fires.
 *Exit criteria (delivered):* **end-to-end closed-loop flow test passes** (recommend → campaign → approve → activate → outcomes → effectiveness update → changed next-run recommendation scores); illegal state transitions rejected; approval RBAC enforced.
 
-**M12 — ROI Simulator**
+**M12 — ROI Simulator** *(see ADR-0013)*
 *Scope:* scenario engine with three-band estimates seeded from action effectiveness; save/compare scenarios; convert-to-draft-campaign with provenance; Simulator UI.
-*Exit criteria:* ROI math verified against hand-computed fixtures (including break-even uplift); defaults traceable to effectiveness data; scenario→campaign conversion carries all inputs.
+*Exit criteria (delivered):* ROI math verified against hand-computed fixtures (including break-even uplift); defaults traceable to effectiveness data; scenario→campaign conversion carries all inputs.
 
 **M13 — Dashboards & Customer 360**
 *Scope:* Executive Dashboard, Analyst Dashboard, full Customer 360 (profile, health trend, churn + SHAP, CLV, timeline, recommendations, campaign history); Plotly/Altair component library; role-gated navigation polish.

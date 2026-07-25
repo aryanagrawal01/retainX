@@ -47,6 +47,7 @@ class Permission(StrEnum):
     CAMPAIGN_VIEW = "campaign.view"  # view campaigns / performance (all roles)
     CAMPAIGN_MANAGE = "campaign.manage"  # create/edit/activate campaigns, record outcomes
     CAMPAIGN_APPROVE = "campaign.approve"  # approve/reject a submitted campaign
+    ROI_SIMULATE = "roi.simulate"  # run/save/compare scenarios, convert to campaign
     SETTINGS_VIEW = "settings.view"  # view org settings (all roles)
     SETTINGS_MANAGE = "settings.manage"  # edit org settings
 
@@ -96,6 +97,11 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     Permission.CAMPAIGN_VIEW: _ALL_ROLES,
     Permission.CAMPAIGN_MANAGE: frozenset({Role.ADMIN, Role.CAMPAIGN_MANAGER}),
     Permission.CAMPAIGN_APPROVE: frozenset({Role.ADMIN, Role.EXECUTIVE}),
+    # Section 17.3: "ROI simulator" -> Admin, Executive, Analyst, Campaign
+    # Manager (everyone except Read-only) — one row, no sub-action split.
+    Permission.ROI_SIMULATE: frozenset(
+        {Role.ADMIN, Role.EXECUTIVE, Role.ANALYST, Role.CAMPAIGN_MANAGER}
+    ),
     Permission.SETTINGS_VIEW: _ALL_ROLES,
     # Section 17.3: "Manage org, users, settings, rules" -> Admin.
     Permission.SETTINGS_MANAGE: frozenset({Role.ADMIN}),

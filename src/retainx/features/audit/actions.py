@@ -51,6 +51,9 @@ class AuditAction(StrEnum):
     CAMPAIGN_MEMBER_CONTACTED = "campaign_member.contacted"
     CAMPAIGN_MEMBER_OUTCOME_RECORDED = "campaign_member.outcome_recorded"
 
+    ROI_SCENARIO_SAVED = "roi_scenario.saved"
+    ROI_SCENARIO_CONVERTED = "roi_scenario.converted_to_campaign"
+
     SETTINGS_UPDATED = "settings.updated"
 
     PERMISSION_DENIED = "permission.denied"

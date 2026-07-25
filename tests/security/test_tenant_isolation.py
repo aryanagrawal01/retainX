@@ -41,6 +41,7 @@ from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.business_rules.schemas import CreateRuleRequest
 from retainx.features.campaigns.schemas import CohortFilterDTO, CreateCampaignRequest
 from retainx.features.organization.schemas import InviteUserRequest
+from retainx.features.roi.schemas import ScenarioRequest
 from retainx.features.settings.schemas import UpdateHealthSettingsRequest
 from retainx.infrastructure.repositories import (
     SqlActionCatalogRepository,
@@ -571,6 +572,47 @@ class TestServiceScoping:
             app_facade.get_campaign_performance(ctx_a, campaign_b.id)
         with pytest.raises(NotFoundError):
             app_facade.approve_campaign(ctx_a, campaign_b.id)
+
+    def test_roi_scenarios_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        with app_container.unit_of_work() as uow:
+            uow.bind_org(ctx_b.org_id)
+            SqlActionCatalogRepository(uow.session).add(
+                ActionCatalog(
+                    id=uuid4(),
+                    org_id=ctx_b.org_id,
+                    code="email",
+                    name="Retention email",
+                    category=ActionCategory.TOUCH,
+                    default_cost=Decimal("5.00"),
+                    default_success_prob=Decimal("0.10000"),
+                    parameters_schema={},
+                    is_active=True,
+                )
+            )
+            uow.commit()
+
+        req = ScenarioRequest(
+            action_code="email",
+            cohort_filter=CohortFilterDTO(),
+            cost_per_customer=Decimal("10"),
+            expected_uplift=0.2,
+        )
+        result = app_facade.simulate_roi(ctx_b, req)
+        scenario_b = app_facade.save_roi_scenario(ctx_b, "B-only scenario", req, result)
+
+        # Org A never sees org B's scenario via list, compare, or conversion.
+        scenarios_a = app_facade.list_roi_scenarios(ctx_a)
+        assert all(s.id != scenario_b.id for s in scenarios_a)
+        with pytest.raises(NotFoundError):
+            app_facade.compare_roi_scenarios(ctx_a, [scenario_b.id])
+        with pytest.raises(NotFoundError):
+            app_facade.convert_scenario_to_campaign(ctx_a, scenario_b.id)
 
 
 class TestTenantGucPlumbing:

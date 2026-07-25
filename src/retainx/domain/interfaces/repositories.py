@@ -36,6 +36,7 @@ from retainx.domain.entities import (
     OrgSettings,
     Recommendation,
     RevenueRiskSnapshot,
+    RoiScenario,
     Segment,
     SegmentMembership,
     User,
@@ -417,6 +418,13 @@ class ActionEffectivenessRepository(Protocol):
         risk_band: str | None,
     ) -> ActionEffectiveness | None: ...
 
+    def list_for_action(self, org_id: UUID, action_id: UUID) -> list[ActionEffectiveness]:
+        """Every effectiveness row across all segment/risk-band buckets for
+        this action — the raw material for the ROI simulator's default
+        uplift (FR-ROI-01), which needs one aggregate rate, not a
+        segment-specific one."""
+        ...
+
     def record_outcome(
         self,
         org_id: UUID,
@@ -454,3 +462,12 @@ class CampaignMemberRepository(Protocol):
     def get(self, org_id: UUID, member_id: UUID) -> CampaignMember | None: ...
     def list_for_campaign(self, org_id: UUID, campaign_id: UUID) -> list[CampaignMember]: ...
     def count_by_outcome(self, org_id: UUID, campaign_id: UUID) -> Mapping[str, int]: ...
+
+
+class RoiScenarioRepository(Protocol):
+    """Saved ROI-simulator scenarios (FR-ROI-03) — point-in-time snapshots of
+    a simulation request and its computed three-band result."""
+
+    def add(self, scenario: RoiScenario) -> None: ...
+    def get(self, org_id: UUID, scenario_id: UUID) -> RoiScenario | None: ...
+    def list_all(self, org_id: UUID) -> list[RoiScenario]: ...

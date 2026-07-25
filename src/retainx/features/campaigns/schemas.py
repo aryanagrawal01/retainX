@@ -38,6 +38,7 @@ class CreateCampaignRequest(BaseModel):
     starts_at: date | None = None
     ends_at: date | None = None
     observation_window_days: int = DEFAULT_OBSERVATION_WINDOW_DAYS
+    simulation_id: UUID | None = None
 
 
 class CampaignDTO(BaseModel):
@@ -59,6 +60,7 @@ class CampaignDTO(BaseModel):
     starts_at: date | None
     ends_at: date | None
     observation_window_days: int
+    simulation_id: UUID | None
     member_count: int
     created_at: datetime
 
