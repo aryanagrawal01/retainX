@@ -119,6 +119,11 @@ class NoProductionModelError(MLError):
     """No production model exists; callers should use the heuristic fallback."""
 
 
+class IncompatibleFeatureSetError(MLError):
+    """A customer's latest feature snapshot uses a feature-set version the
+    production model was not trained on, so it cannot be scored."""
+
+
 # --- Copilot ----------------------------------------------------------------
 
 

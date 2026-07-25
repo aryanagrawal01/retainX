@@ -18,6 +18,7 @@ from uuid import UUID
 from retainx.core.pagination import Page, PageRequest
 from retainx.domain.entities import (
     AuditLog,
+    ChurnPrediction,
     Customer,
     DataProfile,
     FeatureSnapshot,
@@ -166,6 +167,11 @@ class FeatureSnapshotRepository(Protocol):
         ``(customer_id, features)`` — the input to a health run."""
         ...
 
+    def latest_full_per_customer(self, org_id: UUID) -> list[FeatureSnapshot]:
+        """The most recent full snapshot row per customer (id + feature-set
+        version + features) — the input to a churn scoring run."""
+        ...
+
 
 class HealthScoreRepository(Protocol):
     def add(self, score: HealthScore) -> None: ...
@@ -250,3 +256,25 @@ class MlModelRepository(Protocol):
         ...
 
     def update_status(self, org_id: UUID, model_id: UUID, status: ModelStatus) -> None: ...
+
+
+class ChurnPredictionRepository(Protocol):
+    """Append-only churn inference history (FR-CP-02). Predictions are never
+    overwritten; each scoring run inserts new rows."""
+
+    def add(self, prediction: ChurnPrediction) -> None: ...
+    def latest_for_customer(self, org_id: UUID, customer_id: UUID) -> ChurnPrediction | None: ...
+    def history_for_customer(
+        self, org_id: UUID, customer_id: UUID, limit: int
+    ) -> list[ChurnPrediction]:
+        """Most recent predictions first, for the per-customer history view."""
+        ...
+
+    def latest_per_customer(self, org_id: UUID) -> list[ChurnPrediction]:
+        """Each customer's most recent prediction — the dashboard input."""
+        ...
+
+    def latest_predicted_at(self, org_id: UUID) -> datetime | None: ...
+    def band_distribution(self, org_id: UUID) -> Mapping[str, int]:
+        """Count of customers by their latest prediction's risk band."""
+        ...

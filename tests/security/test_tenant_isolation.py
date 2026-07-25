@@ -8,6 +8,7 @@ empty / NotFound. Grows with every milestone that adds tenant-owned tables.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -18,14 +19,22 @@ from retainx.app.facade import AppFacade
 from retainx.core.auth_context import AuthContext
 from retainx.core.exceptions import NotFoundError
 from retainx.core.pagination import PageRequest
-from retainx.domain.entities import MlModel
-from retainx.domain.enums import ImportEntityType, ModelStatus, ModelType, Role, SegmentScheme
+from retainx.domain.entities import ChurnPrediction, MlModel
+from retainx.domain.enums import (
+    ImportEntityType,
+    ModelStatus,
+    ModelType,
+    RiskBand,
+    Role,
+    SegmentScheme,
+)
 from retainx.domain.read_models import CustomerFilter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.organization.schemas import InviteUserRequest
 from retainx.features.settings.schemas import UpdateHealthSettingsRequest
 from retainx.infrastructure.repositories import (
     SqlAuditLogRepository,
+    SqlChurnPredictionRepository,
     SqlInvitationRepository,
     SqlMlModelRepository,
     SqlSessionRepository,
@@ -279,6 +288,61 @@ class TestServiceScoping:
         assert app_facade.list_models(ctx_a) == []
         with pytest.raises(NotFoundError):
             app_facade.get_model(ctx_a, model.id)
+
+    def test_predictions_cannot_cross_orgs(
+        self,
+        app_container: Container,
+        app_facade: AppFacade,
+        two_orgs: tuple[AuthResult, AuthContext, AuthResult, AuthContext],
+    ) -> None:
+        _, ctx_a, _, ctx_b = two_orgs
+        # Org B has a production model and one prediction for its own customer.
+        model = MlModel(
+            id=uuid4(),
+            org_id=ctx_b.org_id,
+            model_type=ModelType.CHURN,
+            version=1,
+            algorithm="logistic_regression",
+            status=ModelStatus.PRODUCTION,
+            feature_set_version="fs_v1",
+            hyperparameters={},
+            metrics={},
+            training_rows=600,
+            training_data_hash="b" * 64,
+            artifact_path="p",
+            trained_by=None,
+            trained_at=datetime(2026, 7, 20, tzinfo=UTC),
+        )
+        customer_b = uuid4()
+        with app_container.unit_of_work() as uow:
+            uow.bind_org(ctx_b.org_id)
+            SqlMlModelRepository(uow.session).add(model)
+            uow.session.flush()  # the prediction's FK needs the model row present first
+            SqlChurnPredictionRepository(uow.session).add(
+                ChurnPrediction(
+                    id=uuid4(),
+                    org_id=ctx_b.org_id,
+                    customer_id=customer_b,
+                    model_id=model.id,
+                    model_version=1,
+                    feature_set_version="fs_v1",
+                    feature_snapshot_id=uuid4(),
+                    scoring_run_id=uuid4(),
+                    predicted_at=datetime(2026, 7, 20, tzinfo=UTC),
+                    probability=Decimal("0.9"),
+                    predicted_churn=True,
+                    risk_band=RiskBand.CRITICAL,
+                    prediction_metadata={},
+                )
+            )
+            uow.commit()
+
+        # Org A sees an empty prediction dashboard and cannot read B's customer.
+        summary_a = app_facade.get_prediction_summary(ctx_a)
+        assert summary_a.total_customers_scored == 0
+        assert summary_a.serving_model is None
+        with pytest.raises(NotFoundError):
+            app_facade.get_latest_prediction(ctx_a, customer_b)
 
 
 class TestTenantGucPlumbing:

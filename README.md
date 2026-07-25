@@ -5,10 +5,10 @@ and behavioural data, and is being built to predict churn, explain the drivers
 behind it, quantify revenue at risk, and recommend and measure retention
 campaigns in a closed loop.
 
-This repository is an in-progress build that follows a fixed 15-milestone plan.
+This repository is an in-progress build that follows a fixed 16-milestone plan.
 The architecture is fixed up front in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 (a 28-section design document); each milestone is implemented, tested, and
-committed as a reviewable unit. Milestones 1–3 are complete and on `main`.
+committed as a reviewable unit.
 
 - **Tech:** Python 3.12, PostgreSQL 16, SQLAlchemy 2.0, Streamlit, pandas, Docker
 - **Tests:** 500+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
@@ -43,9 +43,10 @@ committed as a reviewable unit. Milestones 1–3 are complete and on `main`.
 | M5 — Customer health engine | Nine-pillar 0–100 composite health score from features, configurable weights/thresholds, bands, history, distribution | ✅ complete |
 | M6 — Segmentation | RFM (fixed-threshold R/F/M scores → 10 named segments), rank-based value tiers, and deterministic behavioural K-Means (silhouette k-selection); one membership per scheme, replaced on each run | ✅ complete |
 | M7 — Churn model training | As-of training-set assembly (leakage-safe, censored), deterministic numpy pipeline (Logistic Regression + gradient-boosted trees), isotonic/Platt calibration, full evaluation (ROC-AUC/PR-AUC/Brier/…), and a versioned model registry with promotion (exactly one production model per type) | ✅ complete |
-| M8–M15 | Churn scoring + SHAP, CLV, revenue-at-risk, recommendations, campaigns, ROI simulator, dashboards, copilot, reporting, hardening | planned |
+| M8 — Churn scoring & predictions | Load the production model and score customers from their latest compatible feature snapshots (never recomputed); versioned, append-only predictions with probability, predicted class, and risk band; deterministic + idempotent batch scoring; per-customer view and an org-level risk dashboard | ✅ complete |
+| M9–M16 | Root cause + SHAP, CLV, revenue-at-risk, recommendations, business rules, campaigns, closed-loop learning, ROI simulator, dashboards, copilot, reporting, hardening | planned |
 
-Concretely, at the M7 checkpoint you can:
+Concretely, at the M8 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -68,12 +69,18 @@ Concretely, at the M7 checkpoint you can:
   evaluation (ROC-AUC, PR-AUC, Brier, precision@top-decile, calibration bins),
   and a versioned registry — compare versions and promote the best to production
   (exactly one production model per type).
+- Score customers for churn with the production model — from their latest
+  feature snapshots (never recomputed), after checking feature-set
+  compatibility. Predictions are versioned and append-only, batch scoring is
+  deterministic and idempotent (only newer snapshots re-score), and you get a
+  per-customer view (probability, predicted class, risk band, model + feature-set
+  version) plus an org-level risk dashboard (distribution, high-risk queue).
 
-Churn **scoring** (calibrated per-customer probabilities, SHAP drivers, at-risk
-ranking) and the rest of the predictive surface (CLV, recommendations,
-dashboards, copilot) are **not built yet** — those are milestones 8–15. The
-platform, security model, data pipeline, feature layer, health engine,
-segmentation, and now churn-model training that feed them are.
+Root-cause explainability (SHAP drivers, reason codes, calibrated confidence),
+CLV, revenue-at-risk, recommendations, campaigns, and the rest of the decision
+surface are **not built yet** — those are milestones 9–16. The platform,
+security model, data pipeline, feature layer, health engine, segmentation, and
+now churn model **training and scoring** that feed them are.
 
 ---
 
@@ -269,6 +276,7 @@ Current revisions:
 | `0005` | `health_scores`, `org_settings` (+ RLS policies) |
 | `0006` | `segments`, `segment_memberships` (+ RLS policies) |
 | `0007` | `ml_models` (+ RLS policy, one-production partial unique index) |
+| `0008` | `churn_predictions` (+ RLS policy) |
 
 The app container runs `alembic upgrade head` on startup, so a fresh
 `docker compose up` needs no manual migration step.
@@ -285,8 +293,8 @@ The suite is split by what each test needs:
   calibration, metrics, splitting, dataset assembly, pipeline reproducibility —
   state machines, tokens, passwords). No database; runs anywhere.
 - **Integration** (`tests/integration/`) — repositories and end-to-end flows
-  (import, features, health, segmentation, churn training) against a **real
-  PostgreSQL**.
+  (import, features, health, segmentation, churn training + scoring) against a
+  **real PostgreSQL**.
 - **Security** (`tests/security/`) — the full RBAC permission matrix (every role
   × every guarded method), tenant isolation across two orgs, and DB-level RLS
   enforcement.
@@ -345,7 +353,8 @@ src/retainx/
     feature_engineering/     #   the fs_v1 registry + snapshot service
     health/  settings/       #   health scoring engine + tunable org settings
     segmentation/            #   RFM, value tiers, behavioural K-Means clustering
-    churn/                   #   as-of training-set assembly + model service
+    churn/                   #   training (training.py) + scoring (scoring.py),
+                             #   registry service + inference service
   ml/                        # shared ML plumbing (numpy; no feature logic)
     models.py  calibration.py  split.py  evaluation.py  pipeline.py  registry.py
   app/
@@ -400,15 +409,14 @@ machine, and a `service` that ties them together and drives the
 The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M8** Churn scoring (calibrated per-customer probabilities + SHAP drivers),
-  root cause, CLV, revenue-at-risk
-- **M9** Recommendation engine + business rules
-- **M10** Campaigns + closed-loop learning
-- **M11** ROI simulator
-- **M12** Executive/analyst dashboards + customer 360
-- **M13** AI business copilot (grounded, no fabricated numbers)
-- **M14** Notifications, PDF reports, audit viewer
-- **M15** Hardening, performance, production readiness
+- **M9** Root cause (SHAP drivers + reason codes), CLV, revenue-at-risk
+- **M10** Recommendation engine + business rules
+- **M11** Campaigns + closed-loop learning
+- **M12** ROI simulator
+- **M13** Executive/analyst dashboards + customer 360
+- **M14** AI business copilot (grounded, no fabricated numbers)
+- **M15** Notifications, PDF reports, audit viewer
+- **M16** Hardening, performance, production readiness
 
 ---
 

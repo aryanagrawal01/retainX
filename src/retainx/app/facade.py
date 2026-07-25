@@ -25,7 +25,13 @@ from retainx.features.auth.schemas import (
     RegisterOrgRequest,
     UserDTO,
 )
-from retainx.features.churn.schemas import ModelDTO, TrainRequest
+from retainx.features.churn.schemas import (
+    ChurnPredictionDTO,
+    ModelDTO,
+    PredictionSummaryDTO,
+    ScoringRunDTO,
+    TrainRequest,
+)
 from retainx.features.customers.schemas import (
     CustomerDTO,
     CustomerStatsDTO,
@@ -252,6 +258,27 @@ class AppFacade:
 
     def get_model(self, ctx: AuthContext, model_id: UUID) -> ModelDTO:
         return self._container.churn_service.get_model(ctx, model_id)
+
+    # --- Churn predictions (scoring) -----------------------------------------
+
+    def score_all_customers(self, ctx: AuthContext) -> ScoringRunDTO:
+        return self._container.churn_scoring_service.score_all(ctx)
+
+    def score_customer(self, ctx: AuthContext, customer_id: UUID) -> ChurnPredictionDTO:
+        return self._container.churn_scoring_service.score_customer(ctx, customer_id)
+
+    def get_latest_prediction(
+        self, ctx: AuthContext, customer_id: UUID
+    ) -> ChurnPredictionDTO | None:
+        return self._container.churn_scoring_service.get_latest_prediction(ctx, customer_id)
+
+    def get_prediction_history(
+        self, ctx: AuthContext, customer_id: UUID
+    ) -> list[ChurnPredictionDTO]:
+        return self._container.churn_scoring_service.get_prediction_history(ctx, customer_id)
+
+    def get_prediction_summary(self, ctx: AuthContext) -> PredictionSummaryDTO:
+        return self._container.churn_scoring_service.get_summary(ctx)
 
     # --- Settings ------------------------------------------------------------
 

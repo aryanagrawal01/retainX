@@ -15,6 +15,7 @@ from retainx.domain.enums import Role
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.schemas import AuthResult, RegisterOrgRequest
 from retainx.features.auth.service import AuthService
+from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
@@ -34,6 +35,7 @@ from tests.fakes import (
     InMemoryUserRepository,
 )
 from tests.fakes_churn import (
+    InMemoryChurnPredictionRepository,
     InMemoryMlModelRepository,
     InMemoryTrainingDataRepository,
 )
@@ -188,6 +190,20 @@ class Harness:
             clock=self.clock,
             min_rows=40,
             min_positives=8,
+        )
+
+        # M8 churn scoring / predictions graph.
+        self.churn_predictions = InMemoryChurnPredictionRepository()
+        self.churn_scoring_service = ChurnScoringService(
+            uow_factory=self.uow_factory,
+            models=lambda _s: self.ml_models,
+            predictions=lambda _s: self.churn_predictions,
+            snapshots=lambda _s: self.feature_snapshots,
+            customers=lambda _s: self.customers,
+            file_store=self.file_store,
+            audit=self.audit,
+            guard=self.guard,
+            clock=self.clock,
         )
 
     # --- Conveniences --------------------------------------------------------

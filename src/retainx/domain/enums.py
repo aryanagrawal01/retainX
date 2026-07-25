@@ -188,3 +188,17 @@ class ModelAlgorithm(StrEnum):
 
     LOGISTIC_REGRESSION = "logistic_regression"
     GRADIENT_BOOSTED_TREES = "gradient_boosted_trees"
+
+
+class RiskBand(StrEnum):
+    """Churn risk bands derived from calibrated probability (FR-CP-02).
+
+    Persisted in the ``churn_predictions.risk_band`` CHECK constraint. Boundaries
+    are the section 15.5 defaults (low < 0.25 <= medium < 0.50 <= high < 0.75 <=
+    critical); order matters (ascending risk).
+    """
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"

@@ -66,12 +66,8 @@ def test_gbt_predictions_are_probabilities() -> None:
 
 def test_gbt_with_subsampling_is_deterministic_and_bounded() -> None:
     x, y = _separable(150)
-    a = GradientBoostedTrees(n_estimators=25, subsample=0.7, random_state=1).fit(
-        x, y.astype(float)
-    )
-    b = GradientBoostedTrees(n_estimators=25, subsample=0.7, random_state=1).fit(
-        x, y.astype(float)
-    )
+    a = GradientBoostedTrees(n_estimators=25, subsample=0.7, random_state=1).fit(x, y.astype(float))
+    b = GradientBoostedTrees(n_estimators=25, subsample=0.7, random_state=1).fit(x, y.astype(float))
     pa, pb = a.predict_proba(x), b.predict_proba(x)
     assert np.array_equal(pa, pb)  # same seed -> identical stochastic sample
     assert np.all((pa >= 0.0) & (pa <= 1.0))

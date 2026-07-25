@@ -26,12 +26,19 @@ from sqlalchemy.exc import DBAPIError
 from retainx.app.container import Container
 from retainx.app.facade import AppFacade
 from retainx.core.pagination import PageRequest
-from retainx.domain.entities import Customer, MlModel
-from retainx.domain.enums import CustomerStatus, ModelStatus, ModelType, SegmentScheme
+from retainx.domain.entities import ChurnPrediction, Customer, MlModel
+from retainx.domain.enums import (
+    CustomerStatus,
+    ModelStatus,
+    ModelType,
+    RiskBand,
+    SegmentScheme,
+)
 from retainx.domain.read_models import CustomerFilter, CustomerUpsert
 from retainx.features.auth.schemas import RegisterOrgRequest
 from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork
 from retainx.infrastructure.repositories import (
+    SqlChurnPredictionRepository,
     SqlCustomerRepository,
     SqlMlModelRepository,
     SqlSegmentRepository,
@@ -57,6 +64,7 @@ _RLS_TABLES = (
     "segments",
     "segment_memberships",
     "ml_models",
+    "churn_predictions",
 )
 
 
@@ -242,3 +250,67 @@ def test_ml_models_rls_scopes_to_bound_org(
     assert count_models(None) == 0  # no GUC -> fail closed
     assert count_models(org_a) == 1  # bound to owner
     assert count_models(org_b) == 0  # bound to a different org
+
+
+def _seed_prediction(container: Container, org_id: UUID) -> None:
+    from decimal import Decimal
+
+    model = MlModel(
+        id=uuid4(),
+        org_id=org_id,
+        model_type=ModelType.CHURN,
+        version=1,
+        algorithm="logistic_regression",
+        status=ModelStatus.PRODUCTION,
+        feature_set_version="fs_v1",
+        hyperparameters={},
+        metrics={},
+        training_rows=600,
+        training_data_hash="a" * 64,
+        artifact_path="p",
+        trained_by=None,
+        trained_at=NOW,
+    )
+    with container.unit_of_work() as uow:
+        uow.bind_org(org_id)
+        SqlMlModelRepository(uow.session).add(model)
+        uow.session.flush()  # the prediction's FK needs the model row present first
+        SqlChurnPredictionRepository(uow.session).add(
+            ChurnPrediction(
+                id=uuid4(),
+                org_id=org_id,
+                customer_id=uuid4(),
+                model_id=model.id,
+                model_version=1,
+                feature_set_version="fs_v1",
+                feature_snapshot_id=uuid4(),
+                scoring_run_id=uuid4(),
+                predicted_at=NOW,
+                probability=Decimal("0.9"),
+                predicted_churn=True,
+                risk_band=RiskBand.CRITICAL,
+                prediction_metadata={},
+            )
+        )
+        uow.commit()
+
+
+@pytest.mark.usefixtures("probe_role")
+def test_churn_predictions_rls_scopes_to_bound_org(
+    app_container: Container, two_orgs: tuple[UUID, UUID]
+) -> None:
+    org_a, org_b = two_orgs
+    _seed_prediction(app_container, org_a)
+
+    def count_predictions(bind: UUID | None) -> int:
+        with app_container.unit_of_work() as uow:
+            _as_probe(uow)
+            if bind is not None:
+                uow.bind_org(bind)
+            return uow.session.execute(  # type: ignore[no-any-return]
+                text("SELECT count(*) FROM churn_predictions")
+            ).scalar_one()
+
+    assert count_predictions(None) == 0  # no GUC -> fail closed
+    assert count_predictions(org_a) == 1  # bound to owner
+    assert count_predictions(org_b) == 0  # bound to a different org

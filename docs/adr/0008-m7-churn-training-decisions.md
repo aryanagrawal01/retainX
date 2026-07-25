@@ -94,7 +94,7 @@ record two deliberate deviations from the letter of that document.
   feature snapshots, and writes `churn_predictions` with calibrated probability,
   confidence, and SHAP drivers; nothing in M8 needs to change how training works.
 - The numpy gradient-boosted-trees implementation is the project's tree-ensemble
-  primitive; later model types (e.g. CLV's gradient-boosted regressor, M8+)
+  primitive; later model types (e.g. CLV's gradient-boosted regressor, M9+)
   should extend `retainx/ml/` rather than reintroducing XGBoost/scikit-learn.
 - Because training is deterministic and hashed, re-running on identical data
   reproduces a model bit-for-bit in metrics and predictions; re-running later

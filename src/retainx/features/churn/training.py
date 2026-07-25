@@ -67,9 +67,11 @@ class TrainingDataset:
         return self.n_rows - self.n_positives
 
 
-def _vector(features: dict[str, object], feature_names: Sequence[str]) -> list[float]:
-    """Extract an ordered vector; missing / null features impute to 0.0, the
-    same convention feature consumers use elsewhere."""
+def feature_row(features: dict[str, object], feature_names: Sequence[str]) -> list[float]:
+    """Extract an ordered feature vector from a snapshot's ``features`` dict;
+    missing / null features impute to 0.0, the same convention feature consumers
+    use elsewhere. Shared by training-set assembly and inference so a model
+    always sees its inputs in the identical order it was trained on."""
     row: list[float] = []
     for name in feature_names:
         value = features.get(name)
@@ -107,7 +109,7 @@ def build_dataset(
         else:
             continue  # window not fully observed yet -> censored
 
-        vectors.append(_vector(row.features, names))
+        vectors.append(feature_row(row.features, names))
         labels.append(label)
         snapshot_ids.append(str(row.snapshot_id))
         order_keys.append(row.computed_at.timestamp())

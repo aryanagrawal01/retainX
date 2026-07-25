@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import datetime
 from uuid import UUID
 
-from retainx.domain.entities import MlModel
+from retainx.domain.entities import ChurnPrediction, MlModel
 from retainx.domain.enums import ModelStatus, ModelType
 from retainx.domain.read_models import TrainingSnapshotRow
 from tests.fakes_features import InMemoryFeatureSnapshotRepository
@@ -47,6 +49,49 @@ class InMemoryMlModelRepository:
         model = self.get(org_id, model_id)
         if model is not None:
             model.status = status
+
+
+class InMemoryChurnPredictionRepository:
+    def __init__(self) -> None:
+        self.rows: list[ChurnPrediction] = []
+
+    def add(self, prediction: ChurnPrediction) -> None:
+        self.rows.append(prediction)
+
+    def _for_customer(self, org_id: UUID, customer_id: UUID) -> list[ChurnPrediction]:
+        matches = [p for p in self.rows if p.org_id == org_id and p.customer_id == customer_id]
+        matches.sort(key=lambda p: (p.predicted_at, str(p.id)), reverse=True)
+        return matches
+
+    def latest_for_customer(self, org_id: UUID, customer_id: UUID) -> ChurnPrediction | None:
+        matches = self._for_customer(org_id, customer_id)
+        return matches[0] if matches else None
+
+    def history_for_customer(
+        self, org_id: UUID, customer_id: UUID, limit: int
+    ) -> list[ChurnPrediction]:
+        return self._for_customer(org_id, customer_id)[:limit]
+
+    def latest_per_customer(self, org_id: UUID) -> list[ChurnPrediction]:
+        latest: dict[UUID, ChurnPrediction] = {}
+        for prediction in self.rows:
+            if prediction.org_id != org_id:
+                continue
+            current = latest.get(prediction.customer_id)
+            if current is None or prediction.predicted_at >= current.predicted_at:
+                latest[prediction.customer_id] = prediction
+        return list(latest.values())
+
+    def latest_predicted_at(self, org_id: UUID) -> datetime | None:
+        moments = [p.predicted_at for p in self.rows if p.org_id == org_id]
+        return max(moments) if moments else None
+
+    def band_distribution(self, org_id: UUID) -> Mapping[str, int]:
+        counts: dict[str, int] = {}
+        for prediction in self.latest_per_customer(org_id):
+            key = prediction.risk_band.value
+            counts[key] = counts.get(key, 0) + 1
+        return counts
 
 
 class InMemoryTrainingDataRepository:

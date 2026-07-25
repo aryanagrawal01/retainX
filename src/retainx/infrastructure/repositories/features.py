@@ -146,3 +146,17 @@ class SqlFeatureSnapshotRepository(OrgScopedRepository[FeatureSnapshot]):
             .order_by(FeatureSnapshot.customer_id, FeatureSnapshot.computed_at.desc())
         )
         return [(customer_id, features) for customer_id, features in self._session.execute(stmt)]
+
+    def latest_full_per_customer(self, org_id: UUID) -> list[FeatureSnapshot]:
+        # The most recent full snapshot row per customer (id + feature-set
+        # version + features), the input to a scoring run.
+        stmt = (
+            self._scoped(org_id)
+            .distinct(FeatureSnapshot.customer_id)
+            .order_by(
+                FeatureSnapshot.customer_id,
+                FeatureSnapshot.computed_at.desc(),
+                FeatureSnapshot.id.desc(),
+            )
+        )
+        return list(self._session.execute(stmt).scalars().all())

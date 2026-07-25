@@ -18,6 +18,7 @@ from retainx.core.time import Clock, SystemClock
 from retainx.domain.interfaces.gateways import FileStore
 from retainx.features.audit.service import AuditService, AuditWriter
 from retainx.features.auth.service import AuthService
+from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
@@ -31,6 +32,7 @@ from retainx.infrastructure.db.session import SqlAlchemyUnitOfWork, create_sessi
 from retainx.infrastructure.file_store import LocalFileStore
 from retainx.infrastructure.repositories import (
     SqlAuditLogRepository,
+    SqlChurnPredictionRepository,
     SqlCustomerRepository,
     SqlDataProfileRepository,
     SqlEventRepository,
@@ -200,6 +202,20 @@ class Container:
             uow_factory=self.unit_of_work,
             training_data=SqlTrainingDataRepository,
             models=SqlMlModelRepository,
+            file_store=self.file_store,
+            audit=self.audit_writer,
+            guard=self.guard,
+            clock=self.clock,
+        )
+
+    @cached_property
+    def churn_scoring_service(self) -> ChurnScoringService:
+        return ChurnScoringService(
+            uow_factory=self.unit_of_work,
+            models=SqlMlModelRepository,
+            predictions=SqlChurnPredictionRepository,
+            snapshots=SqlFeatureSnapshotRepository,
+            customers=SqlCustomerRepository,
             file_store=self.file_store,
             audit=self.audit_writer,
             guard=self.guard,

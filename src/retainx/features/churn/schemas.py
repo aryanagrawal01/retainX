@@ -8,8 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from retainx.domain.entities import MlModel
-from retainx.domain.enums import ModelStatus, ModelType
+from retainx.domain.entities import ChurnPrediction, MlModel
+from retainx.domain.enums import ModelStatus, ModelType, RiskBand
 
 # Prediction horizons the platform supports (ARCHITECTURE.md section 15.4).
 SUPPORTED_HORIZONS = (30, 60, 90)
@@ -102,3 +102,98 @@ class ModelDTO(BaseModel):
             metrics=ModelMetricsDTO.from_metrics(model.metrics),
             hyperparameters=dict(model.hyperparameters),
         )
+
+
+# --- Inference / scoring (M8) -----------------------------------------------
+
+
+class ChurnPredictionDTO(BaseModel):
+    """One customer's churn prediction (a self-describing, immutable record)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: UUID
+    customer_id: UUID
+    model_id: UUID
+    model_version: int
+    feature_set_version: str
+    feature_snapshot_id: UUID
+    scoring_run_id: UUID
+    predicted_at: datetime
+    probability: float
+    predicted_churn: bool
+    risk_band: RiskBand
+    metadata: dict[str, Any]
+
+    @classmethod
+    def from_entity(cls, prediction: ChurnPrediction) -> ChurnPredictionDTO:
+        return cls(
+            id=prediction.id,
+            customer_id=prediction.customer_id,
+            model_id=prediction.model_id,
+            model_version=prediction.model_version,
+            feature_set_version=prediction.feature_set_version,
+            feature_snapshot_id=prediction.feature_snapshot_id,
+            scoring_run_id=prediction.scoring_run_id,
+            predicted_at=prediction.predicted_at,
+            probability=float(prediction.probability),
+            predicted_churn=prediction.predicted_churn,
+            risk_band=prediction.risk_band,
+            metadata=dict(prediction.prediction_metadata),
+        )
+
+
+class ScoringRunDTO(BaseModel):
+    """Outcome of a batch scoring run."""
+
+    model_config = ConfigDict(frozen=True)
+
+    scoring_run_id: UUID
+    model_id: UUID
+    model_version: int
+    feature_set_version: str
+    predicted_at: datetime
+    total_customers: int
+    customers_scored: int
+    skipped_incompatible: int
+    skipped_unchanged: int
+
+
+class ServingModelDTO(BaseModel):
+    """The production model currently serving predictions."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: UUID
+    version: int
+    algorithm: str
+    feature_set_version: str
+    trained_at: datetime
+    roc_auc: float
+
+
+class AtRiskCustomerDTO(BaseModel):
+    """A high-risk customer for the dashboard queue."""
+
+    model_config = ConfigDict(frozen=True)
+
+    customer_id: UUID
+    external_customer_id: str
+    name: str
+    probability: float
+    risk_band: RiskBand
+    predicted_at: datetime
+
+
+class PredictionSummaryDTO(BaseModel):
+    """Organization-level prediction dashboard (FR-DASH)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    total_customers_scored: int
+    by_band: dict[str, int]
+    mean_probability: float
+    high_risk_count: int
+    at_risk: tuple[AtRiskCustomerDTO, ...]
+    serving_model: ServingModelDTO | None
+    last_run_at: datetime | None

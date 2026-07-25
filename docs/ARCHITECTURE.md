@@ -1413,6 +1413,8 @@ class CustomerRepository(Protocol):
 - Risk bands from calibrated probability using org-configurable thresholds (defaults: low < 0.25 ≤ medium < 0.50 ≤ high < 0.75 ≤ critical).
 - Cold start (no production model): heuristic risk = inverted normalized health score, flagged `method='heuristic'` everywhere it is displayed.
 
+> **Implementation note (M8 — ADR-0009):** scoring loads the production model and scores customers **exclusively from their latest stored `FeatureSnapshot`s** — features are never recomputed at inference — after verifying feature-set version compatibility. Predictions are append-only history; each row denormalizes model + feature-set version and references the exact snapshot scored, so it is a self-describing, reproducible record. A batch run is deterministic and idempotent (unchanged customers are skipped; a newer snapshot re-scores). Milestone 8 delivers probability, predicted class, fixed-threshold risk bands, the versioned `churn_predictions` store, batch + per-customer scoring, and the risk dashboard. **Confidence, SHAP top-N, reason codes, and the heuristic cold-start fallback are deferred to M9 (root cause)** — that milestone's remit; org-configurable band thresholds are also deferred.
+
 ### 15.6 CLV Pipeline
 
 - Primary: gradient-boosted regressor on the same registry features predicting 12-month forward revenue (trained as-of, like churn).
@@ -1692,7 +1694,7 @@ Tenant lifecycle: org deactivation blocks all logins; org deletion (admin-of-pla
 
 ## 28. Milestone Plan
 
-Fifteen milestones. Each is independently testable with explicit exit criteria; a milestone does not start until its predecessor's exit criteria pass in CI. Dependency chain is linear except where noted.
+Sixteen milestones. Each is independently testable with explicit exit criteria; a milestone does not start until its predecessor's exit criteria pass in CI. Dependency chain is linear except where noted.
 
 ---
 
@@ -1720,40 +1722,43 @@ Fifteen milestones. Each is independently testable with explicit exit criteria; 
 *Scope:* RFM segmentation with named segments; value tiers; K-Means behavioral clustering with k selection and cluster profiling; membership storage; Segments UI with segment stats.
 *Exit criteria:* RFM assignments match hand-computed fixtures; clustering deterministic under fixed seed; every customer holds exactly one membership per scheme.
 
-**M7 — Churn Model Training** *(training half; scoring is M8 — see ADR-0008)*
+**M7 — Churn Model Training** *(training half; scoring delivered as its own milestone — see ADR-0008/0009)*
 *Scope:* as-of training-set assembly (leakage-safe, censored); LogReg baseline + gradient-boosted-trees primary (numpy, ADR-0008); calibration; evaluation + quality gate; versioned model registry with promotion flow; Models UI (train, history, metrics, best-model indicator, version detail).
 *Exit criteria (delivered):* ML test suite passes (synthetic AUC floor, calibration sanity, leakage guard, reproducibility); exactly-one-production-model constraint tested at the DB level; RLS + tenant isolation on `ml_models`; Black/Ruff/MyPy clean; coverage ≥ 90%.
-*Deferred to M8:* batch scoring with confidence, SHAP top-N storage, heuristic cold-start fallback, at-risk ranking (NFR-02).
 
-**M8 — Root Cause + CLV + Revenue at Risk**
+**M8 — Churn Scoring & Predictions** *(see ADR-0009)*
+*Scope:* load the production model and score exclusively from latest compatible `FeatureSnapshot`s (never recomputed), after verifying feature-set version compatibility; versioned, append-only `churn_predictions`; deterministic + idempotent batch and per-customer scoring; fixed-threshold risk bands; risk dashboard. Calibrated confidence, SHAP top-N, reason codes, and the heuristic cold-start fallback are deferred to M9 (root cause).
+*Exit criteria:* feature-set compatibility enforced and tested (`IncompatibleFeatureSetError`); batch idempotency proven (unchanged customers skipped, newer snapshot re-scores); RLS + tenant isolation on `churn_predictions`; per-customer and batch scoring paths both tested; Black/Ruff/MyPy clean.
+
+**M9 — Root Cause + CLV + Revenue at Risk**
 *Scope:* reason-code taxonomy and SHAP mapping; org-level driver aggregation; CLV model + heuristic fallback; retention_value; revenue-risk snapshots with all breakdowns and trend storage; at-risk queue (sorted by $ at risk); customer-level cause display.
 *Exit criteria:* every prediction carries ≥ 1 reason code (NFR-22 test); revenue-at-risk math verified against hand-computed fixtures; breakdown queries within NFR-01; CLV fallback vs. model paths both tested.
 
-**M9 — Recommendation + Business Rules Engines**
+**M10 — Recommendation + Business Rules Engines**
 *Scope:* action catalog with defaults; affinity map; scoring (success prob, expected value, expected net); rules engine (schema, evaluator, default rules, admin UI); ranking; persistence; accept/dismiss; recommendations in customer view.
 *Exit criteria:* ranking math unit-tested on fixtures; every default rule proven effective (block/cap/approval/escalate) in tests; applied rules recorded on recommendations; deterministic evaluation order verified.
 
-**M10 — Campaigns & Closed-Loop Learning**
+**M11 — Campaigns & Closed-Loop Learning**
 *Scope:* campaign lifecycle + approval workflow; cohort builder; member baseline freezing; contact/outcome recording + bulk outcome import; realized ROI computation; action_effectiveness Bayesian updates; retraining-recommended trigger; Campaigns UI.
 *Exit criteria:* **end-to-end closed-loop flow test passes** (recommend → campaign → approve → activate → outcomes → effectiveness update → changed next-run recommendation scores); illegal state transitions rejected; approval RBAC enforced.
 
-**M11 — ROI Simulator**
+**M12 — ROI Simulator**
 *Scope:* scenario engine with three-band estimates seeded from action effectiveness; save/compare scenarios; convert-to-draft-campaign with provenance; Simulator UI.
 *Exit criteria:* ROI math verified against hand-computed fixtures (including break-even uplift); defaults traceable to effectiveness data; scenario→campaign conversion carries all inputs.
 
-**M12 — Dashboards & Customer 360**
+**M13 — Dashboards & Customer 360**
 *Scope:* Executive Dashboard, Analyst Dashboard, full Customer 360 (profile, health trend, churn + SHAP, CLV, timeline, recommendations, campaign history); Plotly/Altair component library; role-gated navigation polish.
 *Exit criteria:* all dashboard queries meet NFR-01 at seeded 100k customers; every displayed metric traceable to a stored computation (spot-check tests); no page shows unexplained numbers.
 
-**M13 — AI Business Copilot**
+**M14 — AI Business Copilot**
 *Scope:* intent registry (the 7 v1.0 intents), slot extraction, metric resolvers over existing services, citation rendering, cannot-answer handling, supported-questions UI, Copilot chat page.
 *Exit criteria:* every intent has resolver tests with known answers; adversarial question set returns cannot-answer (zero fabricated numbers — asserted); answers meet NFR-04; citations verified against stored computations.
 
-**M14 — Notifications, Reports & Audit Viewer**
+**M15 — Notifications, Reports & Audit Viewer**
 *Scope:* notification center + emission points (critical risk, approvals, imports, training, drift); PDF generation for all four report types with generation metadata; report library; audit log viewer with filters/export; System Health admin panel (metrics from §24).
 *Exit criteria:* each notification trigger tested; PDFs render with correct data-as-of stamps for a seeded org; audit viewer read-only verified; metrics panel shows live counters.
 
-**M15 — Hardening, Performance & Production Readiness**
+**M16 — Hardening, Performance & Production Readiness**
 *Scope:* performance test suite at NFR targets; security pass (upload fuzzing, session edge cases, full RBAC matrix re-verification, dependency audit); backup/restore rehearsal + runbooks; prod compose with resource limits and log rotation; seed-demo-data polish; README + operator docs; final coverage gate.
 *Exit criteria:* all NFR performance tests green; security suites green; documented restore executed successfully from a real backup; `docker compose -f docker-compose.prod.yml up` from a clean machine reaches a fully working seeded demo; coverage ≥ targets (NFR-14).
 
@@ -1762,11 +1767,11 @@ Fifteen milestones. Each is independently testable with explicit exit criteria; 
 ### Milestone Dependency Graph
 
 ```
-M1 ─ M2 ─ M3 ─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10 ─ M11 ─ M12 ─ M13 ─ M14 ─ M15
-                │                   │
+M1 ─ M2 ─ M3 ─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9 ─ M10 ─ M11 ─ M12 ─ M13 ─ M14 ─ M15 ─ M16
+                │                        │
                 └── M5/M6 may run in parallel after M4
-                                    └── M11 depends on M10 (effectiveness data);
-                                        M12 depends on M8+ (metrics to display)
+                                         └── M12 depends on M11 (effectiveness data);
+                                             M13 depends on M9+ (metrics to display)
 ```
 
 ---

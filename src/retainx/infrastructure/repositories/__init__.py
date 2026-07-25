@@ -22,6 +22,7 @@ from retainx.infrastructure.repositories.imports import (
     SqlImportJobRepository,
 )
 from retainx.infrastructure.repositories.ml_models import SqlMlModelRepository
+from retainx.infrastructure.repositories.predictions import SqlChurnPredictionRepository
 from retainx.infrastructure.repositories.segments import (
     SqlSegmentMembershipRepository,
     SqlSegmentRepository,
@@ -30,6 +31,7 @@ from retainx.infrastructure.repositories.training import SqlTrainingDataReposito
 
 __all__ = [
     "SqlAuditLogRepository",
+    "SqlChurnPredictionRepository",
     "SqlCustomerRepository",
     "SqlDataProfileRepository",
     "SqlEventRepository",

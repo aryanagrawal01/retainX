@@ -184,6 +184,85 @@ def _model_list(h: Harness, ctx: object) -> object:
     return h.churn_service.list_models(cast(AuthContext, ctx))
 
 
+def _seed_production_model(h: Harness, org_id: object) -> object:
+    """Register a tiny production model + a scoreable customer without paying
+    for a full training run. Returns the scoreable customer's id."""
+    import numpy as np
+
+    from retainx.domain.enums import ModelAlgorithm
+    from retainx.ml.calibration import PlattCalibrator
+    from retainx.ml.models import LogisticRegression, StandardScaler
+    from retainx.ml.pipeline import TrainedChurnModel
+    from retainx.ml.registry import serialize_model
+
+    rng = np.random.RandomState(0)
+    x = rng.randn(40, 3)
+    y = (x[:, 0] > 0).astype(float)
+    scaler = StandardScaler().fit(x)
+    estimator = LogisticRegression().fit(scaler.transform(x), y)
+    calibrator = PlattCalibrator().fit(estimator.predict_proba(scaler.transform(x)), y)
+    trained = TrainedChurnModel(
+        scaler=scaler,
+        estimator=estimator,
+        calibrator=calibrator,
+        feature_names=("recency_days", "usage_events_30d", "frequency_365d"),
+        feature_set_version="fs_v1",
+        algorithm=ModelAlgorithm.LOGISTIC_REGRESSION,
+    )
+    path = h.file_store.save_bytes(org_id, "models", "m.joblib", serialize_model(trained))  # type: ignore[arg-type]
+    h.ml_models.add(
+        MlModel(
+            id=uuid4(),
+            org_id=org_id,  # type: ignore[arg-type]
+            model_type=ModelType.CHURN,
+            version=1,
+            algorithm="logistic_regression",
+            status=ModelStatus.PRODUCTION,
+            feature_set_version="fs_v1",
+            hyperparameters={},
+            metrics={"roc_auc": 0.8},
+            training_rows=40,
+            training_data_hash="0" * 64,
+            artifact_path=path,
+            trained_by=None,
+            trained_at=h.clock.now(),
+        )
+    )
+    h.customers.upsert_batch(
+        org_id,  # type: ignore[arg-type]
+        [CustomerUpsert(external_customer_id="SC", name="SC", mrr=Decimal("100"))],
+    )
+    customer = h.customers.get_by_external_id(org_id, "SC")  # type: ignore[arg-type]
+    assert customer is not None
+    h.feature_snapshots.add(
+        FeatureSnapshot(
+            id=uuid4(),
+            org_id=org_id,  # type: ignore[arg-type]
+            customer_id=customer.id,
+            feature_set_version="fs_v1",
+            computed_at=FIXED_NOW,
+            features={"recency_days": 10.0, "usage_events_30d": 40.0, "frequency_365d": 12.0},
+        )
+    )
+    return customer.id
+
+
+def _prediction_score_all(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    _seed_production_model(h, auth.org_id)
+    return h.churn_scoring_service.score_all(auth)
+
+
+def _prediction_score_customer(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    customer_id = _seed_production_model(h, auth.org_id)
+    return h.churn_scoring_service.score_customer(auth, customer_id)  # type: ignore[arg-type]
+
+
+def _prediction_summary(h: Harness, ctx: object) -> object:
+    return h.churn_scoring_service.get_summary(cast(AuthContext, ctx))
+
+
 def _model_promote(h: Harness, ctx: object) -> object:
     auth = cast(AuthContext, ctx)
     # Seed a staging model directly so the ALLOWED path has one to promote
@@ -233,6 +312,9 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("ChurnService.train_model", Permission.MODEL_TRAIN, _model_train),
     ("ChurnService.promote_model", Permission.MODEL_PROMOTE, _model_promote),
     ("ChurnService.list_models", Permission.MODEL_VIEW, _model_list),
+    ("ChurnScoringService.score_all", Permission.PREDICTION_RUN, _prediction_score_all),
+    ("ChurnScoringService.score_customer", Permission.PREDICTION_RUN, _prediction_score_customer),
+    ("ChurnScoringService.get_summary", Permission.PREDICTION_VIEW, _prediction_summary),
 ]
 
 
@@ -254,6 +336,8 @@ def test_matrix_matches_architecture_document() -> None:
     assert PERMISSION_MATRIX[Permission.MODEL_VIEW] == frozenset(Role)
     assert PERMISSION_MATRIX[Permission.MODEL_TRAIN] == frozenset({Role.ADMIN, Role.ANALYST})
     assert PERMISSION_MATRIX[Permission.MODEL_PROMOTE] == frozenset({Role.ADMIN, Role.ANALYST})
+    assert PERMISSION_MATRIX[Permission.PREDICTION_VIEW] == frozenset(Role)
+    assert PERMISSION_MATRIX[Permission.PREDICTION_RUN] == frozenset({Role.ADMIN, Role.ANALYST})
 
 
 def test_every_permission_is_in_the_matrix() -> None:

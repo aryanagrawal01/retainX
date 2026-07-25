@@ -35,6 +35,8 @@ class Permission(StrEnum):
     MODEL_VIEW = "model.view"  # view the model registry / metrics (all roles)
     MODEL_TRAIN = "model.train"  # train a churn model
     MODEL_PROMOTE = "model.promote"  # promote a model to production
+    PREDICTION_VIEW = "prediction.view"  # view churn predictions / dashboard (all roles)
+    PREDICTION_RUN = "prediction.run"  # run churn scoring
     SETTINGS_VIEW = "settings.view"  # view org settings (all roles)
     SETTINGS_MANAGE = "settings.manage"  # edit org settings
 
@@ -59,6 +61,10 @@ PERMISSION_MATRIX: Final[Mapping[Permission, frozenset[Role]]] = {
     Permission.MODEL_VIEW: _ALL_ROLES,
     Permission.MODEL_TRAIN: frozenset({Role.ADMIN, Role.ANALYST}),
     Permission.MODEL_PROMOTE: frozenset({Role.ADMIN, Role.ANALYST}),
+    # Section 17.3: prediction dashboards visible to all; running scoring is
+    # Admin/Analyst (same as other compute actions).
+    Permission.PREDICTION_VIEW: _ALL_ROLES,
+    Permission.PREDICTION_RUN: frozenset({Role.ADMIN, Role.ANALYST}),
     Permission.SETTINGS_VIEW: _ALL_ROLES,
     # Section 17.3: "Manage org, users, settings, rules" -> Admin.
     Permission.SETTINGS_MANAGE: frozenset({Role.ADMIN}),
