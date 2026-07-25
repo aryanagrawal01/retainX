@@ -60,6 +60,7 @@ from retainx.features.clv.schemas import (
     ClvTrainRequest,
 )
 from retainx.features.customers.schemas import (
+    Customer360DTO,
     CustomerDTO,
     CustomerStatsDTO,
     CustomerSummaryDTO,
@@ -230,6 +231,9 @@ class AppFacade:
 
     def customer_stats(self, ctx: AuthContext) -> CustomerStatsDTO:
         return self._container.customer_service.stats(ctx)
+
+    def get_customer_360(self, ctx: AuthContext, customer_id: UUID) -> Customer360DTO:
+        return self._container.customer_service.get_customer_360(ctx, customer_id)
 
     # --- Feature engineering -------------------------------------------------
 

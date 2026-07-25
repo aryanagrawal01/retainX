@@ -43,6 +43,7 @@ from retainx.infrastructure.repositories.segments import (
     SqlSegmentMembershipRepository,
     SqlSegmentRepository,
 )
+from retainx.infrastructure.repositories.timeline import SqlCustomerTimelineRepository
 from retainx.infrastructure.repositories.training import SqlTrainingDataRepository
 
 __all__ = [
@@ -56,6 +57,7 @@ __all__ = [
     "SqlClvPredictionRepository",
     "SqlClvTrainingDataRepository",
     "SqlCustomerRepository",
+    "SqlCustomerTimelineRepository",
     "SqlDataProfileRepository",
     "SqlEventRepository",
     "SqlFeatureSnapshotRepository",

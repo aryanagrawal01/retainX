@@ -199,6 +199,11 @@ class TestServiceScoping:
         with pytest.raises(NotFoundError):
             app_facade.get_data_profile(ctx_a, job_b.id)
 
+        # Nor org B's Customer 360 (FR-DASH-03, M13).
+        customer_b = app_facade.list_customers(ctx_b, CustomerFilter(), PageRequest()).items[0]
+        with pytest.raises(NotFoundError):
+            app_facade.get_customer_360(ctx_a, customer_b.id)
+
     def test_features_cannot_cross_orgs(
         self,
         app_facade: AppFacade,

@@ -107,6 +107,16 @@ def _customer_stats(h: Harness, ctx: object) -> object:
     return h.customer_service.stats(ctx)  # type: ignore[arg-type]
 
 
+def _customer_360(h: Harness, ctx: object) -> object:
+    auth = cast(AuthContext, ctx)
+    h.customers.upsert_batch(
+        auth.org_id, [CustomerUpsert(external_customer_id="C1", name="C1", mrr=Decimal("100"))]
+    )
+    customer = h.customers.get_by_external_id(auth.org_id, "C1")
+    assert customer is not None
+    return h.customer_service.get_customer_360(auth, customer.id)
+
+
 def _feature_definitions(h: Harness, ctx: object) -> object:
     return h.feature_service.list_definitions(ctx)  # type: ignore[arg-type]
 
@@ -482,6 +492,7 @@ GUARDED_CALLS: list[GuardedCall] = [
     ("ImportService.list_jobs", Permission.DATA_IMPORT, _import_list),
     ("CustomerService.list_customers", Permission.CUSTOMER_VIEW, _customer_list),
     ("CustomerService.stats", Permission.CUSTOMER_VIEW, _customer_stats),
+    ("CustomerService.get_customer_360", Permission.CUSTOMER_VIEW, _customer_360),
     ("FeatureEngineeringService.list_definitions", Permission.FEATURE_VIEW, _feature_definitions),
     ("FeatureEngineeringService.compute_features", Permission.FEATURE_COMPUTE, _feature_compute),
     ("FeatureEngineeringService.latest_run_at", Permission.FEATURE_VIEW, _feature_latest_run),

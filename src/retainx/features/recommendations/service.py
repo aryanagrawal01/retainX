@@ -124,7 +124,7 @@ class RecommendationService:
                 entity_id=customer_id,
                 detail={"count": len(pairs)},
             )
-            dtos = [_to_dto(rec, action) for rec, action in pairs]
+            dtos = [recommendation_to_dto(rec, action) for rec, action in pairs]
             uow.commit()
             return dtos
 
@@ -185,7 +185,7 @@ class RecommendationService:
             for rec in recs:
                 action = catalog_repo.get(ctx.org_id, rec.action_id)
                 if action is not None:
-                    dtos.append(_to_dto(rec, action))
+                    dtos.append(recommendation_to_dto(rec, action))
             return dtos
 
     # --- Internals ---------------------------------------------------------
@@ -221,7 +221,7 @@ class RecommendationService:
                 entity_id=recommendation_id,
                 detail=detail,
             )
-            dto = _to_dto(rec, action)
+            dto = recommendation_to_dto(rec, action)
             uow.commit()
             return dto
 
@@ -332,7 +332,7 @@ def _rationale(
     )
 
 
-def _to_dto(rec: Recommendation, action: ActionCatalog) -> RecommendationDTO:
+def recommendation_to_dto(rec: Recommendation, action: ActionCatalog) -> RecommendationDTO:
     return RecommendationDTO(
         id=rec.id,
         customer_id=rec.customer_id,

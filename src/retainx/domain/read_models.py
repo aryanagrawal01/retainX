@@ -227,3 +227,17 @@ class ClvTrainingSnapshotRow:
     computed_at: datetime
     features: dict[str, Any]
     forward_revenue_365d: Decimal
+
+
+# --- Customer timeline (M13) --------------------------------------------------
+# A read-only, merged-and-sorted view across the five append-only event
+# streams (transactions, usage, tickets, payments, NPS) for one customer's
+# Customer 360 timeline (FR-DASH-03). No new table: assembled at query time.
+
+
+@dataclass(frozen=True, slots=True)
+class TimelineEntry:
+    kind: str  # "transaction" | "usage_event" | "support_ticket" | "payment" | "nps_response"
+    occurred_at: datetime
+    summary: str
+    detail: dict[str, Any]

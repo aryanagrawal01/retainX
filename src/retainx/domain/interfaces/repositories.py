@@ -58,6 +58,7 @@ from retainx.domain.read_models import (
     NpsResponseInsert,
     PaymentInsert,
     SupportTicketInsert,
+    TimelineEntry,
     TrainingSnapshotRow,
     TransactionInsert,
     UpsertResult,
@@ -147,6 +148,15 @@ class EventRepository(Protocol):
     def insert_nps_responses(
         self, org_id: UUID, id_map: Mapping[str, UUID], rows: Sequence[NpsResponseInsert]
     ) -> InsertResult: ...
+
+
+class CustomerTimelineRepository(Protocol):
+    """Read-only, merged-and-sorted view across the five event streams for
+    one customer's Customer 360 timeline (FR-DASH-03)."""
+
+    def list_for_customer(
+        self, org_id: UUID, customer_id: UUID, limit: int = 50
+    ) -> list[TimelineEntry]: ...
 
 
 class ImportJobRepository(Protocol):
@@ -461,6 +471,11 @@ class CampaignMemberRepository(Protocol):
     def add_batch(self, members: Sequence[CampaignMember]) -> None: ...
     def get(self, org_id: UUID, member_id: UUID) -> CampaignMember | None: ...
     def list_for_campaign(self, org_id: UUID, campaign_id: UUID) -> list[CampaignMember]: ...
+    def list_for_customer(self, org_id: UUID, customer_id: UUID) -> list[CampaignMember]:
+        """Every campaign this customer has ever been enrolled in — the
+        Customer 360 campaign-history panel (FR-DASH-03)."""
+        ...
+
     def count_by_outcome(self, org_id: UUID, campaign_id: UUID) -> Mapping[str, int]: ...
 
 

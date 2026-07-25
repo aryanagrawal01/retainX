@@ -11,7 +11,7 @@ The architecture is fixed up front in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 committed as a reviewable unit.
 
 - **Tech:** Python 3.12, PostgreSQL 16, SQLAlchemy 2.0, Streamlit, pandas, Docker
-- **Tests:** 980+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
+- **Tests:** 990+ (unit + PostgreSQL integration + security + performance), ~96% line coverage
 - **Quality gates:** Black, Ruff, MyPy `--strict`, pytest — all enforced in CI
 
 ---
@@ -48,9 +48,10 @@ committed as a reviewable unit.
 | M10 — Recommendations & business rules | Reason-code → action affinity map over an org-seeded action catalog; Bayesian-smoothed success probability (regresses to the catalog prior until real outcomes exist); expected-net-value ranking (top 3); declarative business rules (block/cap/require-approval/escalate) evaluated in priority order with every match recorded; accept/dismiss workflow | ✅ complete |
 | M11 — Campaigns & closed-loop learning | Campaign lifecycle (draft → pending approval → approved/rejected → active → completed/cancelled → archived) with cohort resolution and frozen per-member baselines; contact/outcome tracking with realized retention lift, ROI, and cost-per-retained; outcomes update `action_effectiveness` Bayesian rates read by the next recommendation run *and* label the customer for the next model retraining run | ✅ complete |
 | M12 — ROI simulator | What-if scenarios for a cohort + action: three-band (pessimistic/expected/optimistic) cost, expected customers retained, revenue saved, net gain, ROI %, and break-even uplift; uplift defaults from historical action-effectiveness data or an explicit override; save/list/compare scenarios; convert a saved scenario straight into a draft campaign carrying full provenance | ✅ complete |
-| M13–M16 | Dashboards, copilot, reporting, hardening | planned |
+| M13 — Dashboards & Customer 360 | Executive Dashboard (revenue at risk + trend, churn summary, health distribution, top root causes, active campaign ROI, dollar-ranked focus queue) and Analyst Dashboard (cohort explorer with CSV export, segment analytics, model performance, data quality) — both pure compositions of existing computations, no new derived metrics; full Customer 360 (profile, health trend, churn + root cause, CLV, event timeline merged across all 5 event streams, recommendations, campaign history) | ✅ complete |
+| M14–M16 | Copilot, reporting, hardening | planned |
 
-Concretely, at the M12 checkpoint you can:
+Concretely, at the M13 checkpoint you can:
 
 - Register an organization (the first user becomes its admin) and sign in.
 - Invite teammates with a role; manage roles and deactivate users.
@@ -132,12 +133,24 @@ Concretely, at the M12 checkpoint you can:
   cohort filter, and cost per customer carry over, the budget seeds from the
   scenario's expected campaign cost, and the campaign remembers which
   scenario it came from.
+- See the Executive Dashboard — MRR/ARR at risk with trend, a churn summary,
+  health distribution, top root causes, active-campaign ROI, and a
+  dollar-ranked focus queue — every number a direct read of a computation an
+  earlier milestone already made and stored.
+- See the Analyst Dashboard — filter/search the customer cohort and export it
+  as CSV, segment analytics, model performance across versions, and the
+  latest data-quality profile.
+- Open a full Customer 360 for any customer — profile, health trend chart,
+  churn probability with root-cause drivers, CLV, an event timeline merged
+  and sorted across all five event streams (transactions, usage, tickets,
+  payments, NPS), current recommendations, and full campaign history.
 
-Dashboards, the AI copilot, and the rest of the decision surface are **not
-built yet** — those are milestones 13–16. The platform, security model, data
-pipeline, feature layer, health engine, segmentation,
+The AI copilot, notifications/reports, and the rest of the decision surface
+are **not built yet** — those are milestones 14–16. The platform, security
+model, data pipeline, feature layer, health engine, segmentation,
 churn/CLV/root-cause/revenue-risk analytics, recommendations, campaigns with
-closed-loop learning, and now the ROI simulator are.
+closed-loop learning, the ROI simulator, and now dashboards + Customer 360
+are.
 
 ---
 
@@ -466,7 +479,6 @@ machine, and a `service` that ties them together and drives the
 The remaining milestones (see [ARCHITECTURE.md §28](docs/ARCHITECTURE.md) for the
 full plan and per-milestone exit criteria):
 
-- **M13** Executive/analyst dashboards + customer 360
 - **M14** AI business copilot (grounded, no fabricated numbers)
 - **M15** Notifications, PDF reports, audit viewer
 - **M16** Hardening, performance, production readiness

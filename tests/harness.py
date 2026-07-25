@@ -75,6 +75,7 @@ from tests.fakes_segments import (
     InMemorySegmentMembershipRepository,
     InMemorySegmentRepository,
 )
+from tests.fakes_timeline import InMemoryCustomerTimelineRepository
 
 
 class Harness:
@@ -141,10 +142,19 @@ class Harness:
             settings=self.settings,
             clock=self.clock,
         )
+        self.customer_timeline = InMemoryCustomerTimelineRepository()
         self.customer_service = CustomerService(
             uow_factory=self.uow_factory,
             customers=lambda _s: self.customers,
             guard=self.guard,
+            health_scores=lambda _s: self.health_scores,
+            churn_predictions=lambda _s: self.churn_predictions,
+            clv_predictions=lambda _s: self.clv_predictions,
+            timeline=lambda _s: self.customer_timeline,
+            recommendations=lambda _s: self.recommendations,
+            catalog=lambda _s: self.action_catalog,
+            campaigns=lambda _s: self.campaigns,
+            campaign_members=lambda _s: self.campaign_members,
         )
 
         # M4 feature-engineering graph.

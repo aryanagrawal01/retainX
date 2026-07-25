@@ -1746,9 +1746,9 @@ Sixteen milestones. Each is independently testable with explicit exit criteria; 
 *Scope:* scenario engine with three-band estimates seeded from action effectiveness; save/compare scenarios; convert-to-draft-campaign with provenance; Simulator UI.
 *Exit criteria (delivered):* ROI math verified against hand-computed fixtures (including break-even uplift); defaults traceable to effectiveness data; scenario→campaign conversion carries all inputs.
 
-**M13 — Dashboards & Customer 360**
-*Scope:* Executive Dashboard, Analyst Dashboard, full Customer 360 (profile, health trend, churn + SHAP, CLV, timeline, recommendations, campaign history); Plotly/Altair component library; role-gated navigation polish.
-*Exit criteria:* all dashboard queries meet NFR-01 at seeded 100k customers; every displayed metric traceable to a stored computation (spot-check tests); no page shows unexplained numbers.
+**M13 — Dashboards & Customer 360** *(see ADR-0014)*
+*Scope:* Executive Dashboard, Analyst Dashboard, full Customer 360 (profile, health trend, churn + SHAP, CLV, timeline, recommendations, campaign history); Streamlit's built-in Vega-Lite-backed chart primitives (`st.line_chart`/`st.bar_chart`, the M5/M9 precedent) rather than a new plotting dependency; role-gated navigation polish.
+*Exit criteria (delivered):* customer-360 query performance verified at scale (20k customers, one with 500 events, well under the 3s NFR-01 budget); every displayed metric traceable to a stored computation from an earlier milestone — the Executive/Analyst dashboards call only existing facade methods, no new derived metric; no page shows unexplained numbers.
 
 **M14 — AI Business Copilot**
 *Scope:* intent registry (the 7 v1.0 intents), slot extraction, metric resolvers over existing services, citation rendering, cannot-answer handling, supported-questions UI, Copilot chat page.

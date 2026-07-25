@@ -31,7 +31,9 @@ can_train = ctx.role in (Role.ADMIN, Role.ANALYST)
 with st.container(border=True):
     st.subheader("Train a new model")
     col1, col2, col3 = st.columns([1, 1, 1])
-    horizon = col1.selectbox("Prediction horizon (days)", SUPPORTED_HORIZONS, index=len(SUPPORTED_HORIZONS) - 1)
+    horizon = col1.selectbox(
+        "Prediction horizon (days)", SUPPORTED_HORIZONS, index=len(SUPPORTED_HORIZONS) - 1
+    )
     seed = col2.number_input("Random seed", min_value=0, value=42, step=1)
     col3.markdown("&nbsp;")
     if can_train:
@@ -101,9 +103,7 @@ st.dataframe(
 
 # --- Detail + promote --------------------------------------------------------
 
-labels = {
-    f"v{m.version} — {m.algorithm} ({m.status.value})": m for m in models
-}
+labels = {f"v{m.version} — {m.algorithm} ({m.status.value})": m for m in models}
 choice = st.selectbox("Inspect a version", list(labels), index=0)
 selected = labels[choice]
 

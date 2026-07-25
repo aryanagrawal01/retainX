@@ -65,6 +65,11 @@ class InMemoryCampaignMemberRepository:
         items.sort(key=lambda m: (m.created_at, str(m.id)))
         return items
 
+    def list_for_customer(self, org_id: UUID, customer_id: UUID) -> list[CampaignMember]:
+        items = [m for m in self.rows if m.org_id == org_id and m.customer_id == customer_id]
+        items.sort(key=lambda m: (m.created_at, str(m.id)), reverse=True)
+        return items
+
     def count_by_outcome(self, org_id: UUID, campaign_id: UUID) -> Mapping[str, int]:
         counts: dict[str, int] = {}
         for member in self.list_for_campaign(org_id, campaign_id):

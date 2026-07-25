@@ -60,6 +60,18 @@ class SqlCampaignMemberRepository(OrgScopedRepository[CampaignMember]):
         )
         return list(rows)
 
+    def list_for_customer(self, org_id: UUID, customer_id: UUID) -> list[CampaignMember]:
+        rows = (
+            self._session.execute(
+                self._scoped(org_id)
+                .where(CampaignMember.customer_id == customer_id)
+                .order_by(CampaignMember.created_at.desc())
+            )
+            .scalars()
+            .all()
+        )
+        return list(rows)
+
     def count_by_outcome(self, org_id: UUID, campaign_id: UUID) -> Mapping[str, int]:
         rows = self._session.execute(
             select(CampaignMember.outcome, func.count())

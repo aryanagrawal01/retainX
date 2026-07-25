@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from retainx.core.auth_context import AuthContext
 from retainx.core.authz import AccessGuard, Permission
 from retainx.core.exceptions import NotFoundError
+from retainx.domain.entities import ChurnPrediction
 from retainx.domain.enums import RiskBand
 from retainx.domain.interfaces.repositories import ChurnPredictionRepository, CustomerRepository
 from retainx.domain.interfaces.uow import UnitOfWorkFactory
@@ -58,23 +59,7 @@ class RootCauseService:
             prediction = self._predictions(uow.session).latest_for_customer(ctx.org_id, customer_id)
             if prediction is None:
                 return None
-            drivers = tuple(
-                ShapDriverDTO(
-                    feature=str(d["feature"]),
-                    value=float(d["value"]) if d["value"] is not None else 0.0,
-                    contribution=float(d["shap"]),
-                )
-                for d in prediction.shap_values[:_MAX_DRIVERS]
-            )
-            causes = tuple(_cause_dto(code, drivers) for code in prediction.reason_codes)
-            return CustomerRootCauseDTO(
-                customer_id=customer_id,
-                predicted_at=prediction.predicted_at,
-                probability=float(prediction.probability),
-                confidence=float(prediction.confidence),
-                causes=causes,
-                drivers=drivers,
-            )
+            return root_cause_dto_from_prediction(prediction)
 
     def get_org_drivers(
         self, ctx: AuthContext, risk_band: RiskBand | None = None
@@ -101,6 +86,29 @@ class RootCauseService:
             ]
             aggregates.sort(key=lambda a: a.customer_count, reverse=True)
             return aggregates
+
+
+def root_cause_dto_from_prediction(prediction: ChurnPrediction) -> CustomerRootCauseDTO:
+    """Pure construction from an already-stored prediction row — shared by
+    ``get_customer_causes`` and ``CustomerService.get_customer_360`` (M13),
+    which needs the same reshaping without a second unit of work."""
+    drivers = tuple(
+        ShapDriverDTO(
+            feature=str(d["feature"]),
+            value=float(d["value"]) if d["value"] is not None else 0.0,
+            contribution=float(d["shap"]),
+        )
+        for d in prediction.shap_values[:_MAX_DRIVERS]
+    )
+    causes = tuple(_cause_dto(code, drivers) for code in prediction.reason_codes)
+    return CustomerRootCauseDTO(
+        customer_id=prediction.customer_id,
+        predicted_at=prediction.predicted_at,
+        probability=float(prediction.probability),
+        confidence=float(prediction.confidence),
+        causes=causes,
+        drivers=drivers,
+    )
 
 
 def _cause_dto(code: str, drivers: tuple[ShapDriverDTO, ...]) -> RootCauseDTO:

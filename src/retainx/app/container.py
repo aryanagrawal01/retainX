@@ -48,6 +48,7 @@ from retainx.infrastructure.repositories import (
     SqlClvPredictionRepository,
     SqlClvTrainingDataRepository,
     SqlCustomerRepository,
+    SqlCustomerTimelineRepository,
     SqlDataProfileRepository,
     SqlEventRepository,
     SqlFeatureSnapshotRepository,
@@ -164,6 +165,14 @@ class Container:
             uow_factory=self.unit_of_work,
             customers=SqlCustomerRepository,
             guard=self.guard,
+            health_scores=SqlHealthScoreRepository,
+            churn_predictions=SqlChurnPredictionRepository,
+            clv_predictions=SqlClvPredictionRepository,
+            timeline=SqlCustomerTimelineRepository,
+            recommendations=SqlRecommendationRepository,
+            catalog=SqlActionCatalogRepository,
+            campaigns=SqlCampaignRepository,
+            campaign_members=SqlCampaignMemberRepository,
         )
 
     @cached_property
