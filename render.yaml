@@ -3,13 +3,14 @@
 # "New" -> "Blueprint" -> connect this repo -> Render reads this file and
 # provisions both resources, wiring DATABASE_URL and JWT_SECRET automatically.
 #
-# The "starter" plan (not "free") is used for the web service specifically so
-# a persistent disk can be attached at /app/var -- RetainX's file store
-# (uploads, generated PDF reports, trained model artifacts) lives there, and
-# a plain ephemeral filesystem would silently lose all of it on every deploy
-# or restart. Downgrade to "free" in the dashboard if you accept that
-# trade-off for a throwaway demo; you'll then need to re-run
-# scripts/seed_demo_data.py (or retrain/rescore manually) after every restart.
+# Both resources are on Render's free plan -- no card required. The cost:
+# free web services have no persistent disk, so RetainX's file store
+# (uploads, generated PDF reports, trained model artifacts) at /app/var is
+# wiped on every redeploy -- re-run scripts/seed_demo_data.py (or
+# retrain/rescore manually) after each one. The free Postgres database also
+# auto-expires 90 days after creation unless upgraded. Switch `plan: free` to
+# `plan: starter` below (and re-add a `disk:` block under the web service) if
+# you'd rather pay for always-on + persistent storage.
 
 databases:
   - name: retainx-db
@@ -23,12 +24,8 @@ services:
     runtime: docker
     dockerfilePath: ./docker/Dockerfile
     dockerContext: .
-    plan: starter
+    plan: free
     healthCheckPath: /healthz
-    disk:
-      name: retainx-data
-      mountPath: /app/var
-      sizeGB: 1
     envVars:
       - key: DATABASE_URL
         fromDatabase:
