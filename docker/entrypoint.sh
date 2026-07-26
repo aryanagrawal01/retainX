@@ -2,6 +2,16 @@
 # Container startup: wait for DB -> apply migrations -> launch Streamlit.
 set -eu
 
+# Managed Postgres providers (Render, Heroku, Railway, ...) commonly hand out
+# a bare postgresql:// or postgres:// URL; normalize to the psycopg3 driver
+# dialect this app's engine requires, so operators never have to hand-edit a
+# provider-supplied connection string.
+case "${DATABASE_URL:-}" in
+    postgresql://*) DATABASE_URL="postgresql+psycopg://${DATABASE_URL#postgresql://}" ;;
+    postgres://*) DATABASE_URL="postgresql+psycopg://${DATABASE_URL#postgres://}" ;;
+esac
+export DATABASE_URL
+
 echo "retainx: waiting for database..."
 python - <<'PY'
 import sys
@@ -29,6 +39,6 @@ alembic upgrade head
 echo "retainx: starting application..."
 exec streamlit run ui/Home.py \
     --server.address 0.0.0.0 \
-    --server.port 8501 \
+    --server.port "${PORT:-8501}" \
     --server.headless true \
     --browser.gatherUsageStats false
