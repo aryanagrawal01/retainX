@@ -24,6 +24,7 @@ dependencies = [
     "numpy==2.2.1",
     "openpyxl==3.1.5",
     "fpdf2==2.8.7",
+    "joblib==1.5.3",
 ]
 
 [project.optional-dependencies]
