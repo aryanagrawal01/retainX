@@ -27,6 +27,12 @@ class Intent(StrEnum):
     CAMPAIGN_PERFORMANCE = "campaign_performance"
     HEALTH_DISTRIBUTION = "health_distribution"
     CLV_RANKINGS = "clv_rankings"
+    #: A per-customer explanation ("Why is ABC high risk?"). Not part of the
+    #: keyword-matched ``INTENT_REGISTRY`` below — it requires resolving a
+    #: customer name against stored data first, which ``classify`` (a pure
+    #: function) can't do. ``CopilotService`` detects it separately before
+    #: falling through to the registry.
+    CUSTOMER_EXPLANATION = "customer_explanation"
 
 
 #: Each group is a set of keywords that must *all* appear as substrings of
@@ -165,6 +171,46 @@ def extract_breakdown_dimension(question: str) -> str | None:
         if any(phrase in normalized for phrase in phrases):
             return dimension
     return None
+
+
+#: A capitalized word, optionally followed by more capitalized words or bare
+#: numbers (so e.g. "Demo Customer 338" is captured whole, not truncated to
+#: "Demo Customer" -- the seed dataset names customers "Demo Customer <N>",
+#: and matching only the prefix would silently resolve to the wrong,
+#: alphabetically-first customer).
+_CAPITALIZED_PHRASE_PATTERN = re.compile(
+    r"\b([A-Z][A-Za-z0-9&'.]*(?:\s+(?:[A-Z][A-Za-z0-9&'.]*|\d+))*)\b"
+)
+_EXPLANATION_KEYWORDS = ("why", "risk", "churn", "health", "at-risk")
+
+
+def looks_like_customer_explanation(question: str) -> bool:
+    """True if the question both mentions a risk/churn/health-flavored word
+    and contains a capitalized phrase that could be a customer name (e.g.
+    "Why is Acme Corp high risk?"). A cheap pre-filter only — the caller
+    still has to look the phrase up against real stored customers before
+    treating it as one (FR-COP-01: never guess grounding)."""
+    normalized = normalize(question)
+    if not any(keyword in normalized for keyword in _EXPLANATION_KEYWORDS):
+        return False
+    return bool(_CAPITALIZED_PHRASE_PATTERN.search(question))
+
+
+def extract_capitalized_phrases(question: str) -> list[str]:
+    """Candidate customer-name substrings, longest first, so the caller can
+    try the most specific match before falling back to shorter ones."""
+    matches = _CAPITALIZED_PHRASE_PATTERN.findall(question)
+    return sorted({m.strip() for m in matches if m.strip()}, key=len, reverse=True)
+
+
+def intent_options() -> list[tuple[str, str]]:
+    """``(slug, description)`` pairs for every registered intent, used to
+    ask an LLM to classify a question that the keyword matcher missed. The
+    LLM only ever picks among these existing slugs — it can't invent one."""
+    return [
+        (spec.intent.value, f"{spec.description} Example: {spec.example}")
+        for spec in INTENT_REGISTRY
+    ]
 
 
 def extract_segment_scheme(question: str) -> SegmentScheme:

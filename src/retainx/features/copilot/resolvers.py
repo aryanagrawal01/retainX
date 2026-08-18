@@ -12,11 +12,13 @@ from datetime import datetime
 
 from retainx.core.exceptions import CopilotCannotAnswerError
 from retainx.features.campaigns.schemas import CampaignDTO, CampaignPerformanceDTO
+from retainx.features.churn.schemas import ChurnPredictionDTO
 from retainx.features.clv.schemas import ClvRankingDTO
 from retainx.features.copilot.schemas import CitationDTO
+from retainx.features.customers.schemas import CustomerDTO
 from retainx.features.health.schemas import HealthDistributionDTO
 from retainx.features.revenue_risk.schemas import AtRiskDollarDTO, RevenueRiskDTO
-from retainx.features.root_cause.schemas import DriverAggregateDTO
+from retainx.features.root_cause.schemas import CustomerRootCauseDTO, DriverAggregateDTO
 from retainx.features.segmentation.schemas import SegmentSchemeStatsDTO
 
 Answer = tuple[str, tuple[CitationDTO, ...]]
@@ -126,4 +128,32 @@ def resolve_clv_rankings(rankings: list[ClvRankingDTO], as_of: datetime | None) 
     lines = [f"{r.name}: ${r.retention_value:,.0f} retention value" for r in rankings]
     text = f"Top {len(rankings)} customers by lifetime value: " + "; ".join(lines) + "."
     citations = (CitationDTO(metric="clv_rankings", as_of=as_of),)
+    return text, citations
+
+
+def resolve_customer_explanation(
+    customer: CustomerDTO,
+    prediction: ChurnPredictionDTO | None,
+    root_cause: CustomerRootCauseDTO | None,
+) -> Answer:
+    if prediction is None:
+        raise CopilotCannotAnswerError(
+            f"why {customer.name} is at risk",
+            "a churn prediction for this customer (score customers for churn first)",
+        )
+    text = (
+        f"{customer.name} has a {prediction.probability:.0%} churn probability "
+        f"({prediction.risk_band.value} risk), ${customer.mrr:,.0f} MRR."
+    )
+    if root_cause is not None and root_cause.causes:
+        top = root_cause.causes[:3]
+        reasons = "; ".join(f"{c.label} ({c.contribution:+.2f})" for c in top)
+        text += f" Top contributing factors: {reasons}."
+    citations = (
+        CitationDTO(
+            metric="churn_prediction",
+            as_of=prediction.predicted_at,
+            model_version=prediction.model_version,
+        ),
+    )
     return text, citations

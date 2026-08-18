@@ -37,3 +37,12 @@ services:
         value: prod
       - key: LOG_LEVEL
         value: INFO
+      # AI Business Copilot's Gemini integration. sync: false means Render
+      # will NOT read a value from this file -- it prompts you to paste the
+      # key in the dashboard instead, so it's never committed to git.
+      # Leaving it unset is fine: Copilot falls back to its deterministic
+      # keyword-matched answers unchanged.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.6-flash

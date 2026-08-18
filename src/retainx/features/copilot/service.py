@@ -20,40 +20,48 @@ would be pure risk for no benefit.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from sqlalchemy.orm import Session
 
 from retainx.core.auth_context import AuthContext
 from retainx.core.authz import AccessGuard, Permission
-from retainx.core.exceptions import CopilotCannotAnswerError
+from retainx.core.exceptions import CopilotCannotAnswerError, NotFoundError
 from retainx.core.pagination import PageRequest
 from retainx.core.time import Clock
 from retainx.domain.enums import CampaignStatus
 from retainx.domain.interfaces.repositories import MetricEventRepository
 from retainx.domain.interfaces.uow import UnitOfWorkFactory
+from retainx.domain.read_models import CustomerFilter
 from retainx.features.campaigns.service import CampaignService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.clv.service import ClvService
+from retainx.features.copilot.gemini_client import GeminiClient, GeminiUnavailableError
 from retainx.features.copilot.intents import (
     INTENT_REGISTRY,
     Intent,
     classify,
     extract_breakdown_dimension,
+    extract_capitalized_phrases,
     extract_segment_scheme,
     extract_top_n,
+    intent_options,
+    looks_like_customer_explanation,
 )
 from retainx.features.copilot.resolvers import (
     Answer,
     resolve_campaign_performance,
     resolve_churn_drivers,
     resolve_clv_rankings,
+    resolve_customer_explanation,
     resolve_health_distribution,
     resolve_revenue_at_risk,
     resolve_segment_stats,
     resolve_top_at_risk_customers,
 )
-from retainx.features.copilot.schemas import CopilotAnswerDTO, SupportedQuestionDTO
+from retainx.features.copilot.schemas import CitationDTO, CopilotAnswerDTO, SupportedQuestionDTO
+from retainx.features.customers.service import CustomerService
 from retainx.features.health.service import HealthService
 from retainx.features.metrics.names import MetricName
 from retainx.features.metrics.service import MetricsWriter
@@ -62,8 +70,11 @@ from retainx.features.root_cause.service import RootCauseService
 from retainx.features.segmentation.service import SegmentationService
 
 _CAMPAIGN_LIMIT = 5
+_CUSTOMER_MATCH_CANDIDATES = 3
 
 MetricEventRepoFactory = Callable[[Session], MetricEventRepository]
+
+logger = logging.getLogger(__name__)
 
 
 class CopilotService:
@@ -77,10 +88,12 @@ class CopilotService:
         health: HealthService,
         clv: ClvService,
         churn: ChurnScoringService,
+        customers: CustomerService,
         metric_events: MetricEventRepoFactory,
         metrics: MetricsWriter,
         guard: AccessGuard,
         clock: Clock,
+        gemini: GeminiClient | None = None,
     ) -> None:
         self._uow_factory = uow_factory
         self._revenue_risk = revenue_risk
@@ -90,14 +103,25 @@ class CopilotService:
         self._health = health
         self._clv = clv
         self._churn = churn
+        self._customers = customers
         self._metric_events = metric_events
         self._metrics = metrics
         self._guard = guard
         self._clock = clock
+        self._gemini = gemini
 
     def ask(self, ctx: AuthContext, question: str) -> CopilotAnswerDTO:
         self._guard.require(ctx, Permission.COPILOT_ASK)
+
+        customer_answer = self._try_resolve_customer_explanation(ctx, question)
+        if customer_answer is not None:
+            answer, citations = customer_answer
+            return self._finish(ctx, question, Intent.CUSTOMER_EXPLANATION, answer, citations)
+
         intent = classify(question)
+        if intent is None:
+            intent = self._classify_with_gemini(question)
+
         if intent is None:
             self._record_metric(ctx, MetricName.COPILOT_CANNOT_ANSWER)
             raise CopilotCannotAnswerError(
@@ -109,10 +133,74 @@ class CopilotService:
         except CopilotCannotAnswerError:
             self._record_metric(ctx, MetricName.COPILOT_CANNOT_ANSWER)
             raise
+        return self._finish(ctx, question, intent, answer, citations)
+
+    def _finish(
+        self,
+        ctx: AuthContext,
+        question: str,
+        intent: Intent,
+        answer: str,
+        citations: tuple[CitationDTO, ...],
+    ) -> CopilotAnswerDTO:
+        answer = self._phrase_with_gemini(question, answer)
         self._record_metric(ctx, MetricName.COPILOT_ANSWERED)
         return CopilotAnswerDTO(
             question=question, intent=intent.value, answer=answer, citations=citations
         )
+
+    def _classify_with_gemini(self, question: str) -> Intent | None:
+        """When the deterministic keyword matcher finds nothing, ask Gemini
+        to pick among the *same* fixed set of intents (FR-COP-01: it can
+        only choose an existing, already-grounded intent, never invent
+        one). Best-effort: any Gemini failure just means no fallback, not
+        a broken request."""
+        if self._gemini is None:
+            return None
+        try:
+            slug = self._gemini.classify_intent(question, intent_options())
+        except GeminiUnavailableError:
+            logger.warning("Gemini intent classification unavailable", exc_info=True)
+            return None
+        return Intent(slug) if slug is not None else None
+
+    def _phrase_with_gemini(self, question: str, grounded_answer: str) -> str:
+        """Best-effort natural-language polish of an already-grounded
+        answer. Gemini is given the resolved facts as the only source of
+        truth and is never allowed to add numbers; on any failure the
+        original deterministic answer is returned unchanged."""
+        if self._gemini is None:
+            return grounded_answer
+        try:
+            polished = self._gemini.phrase_answer(question, grounded_answer)
+        except GeminiUnavailableError:
+            logger.warning("Gemini answer phrasing unavailable", exc_info=True)
+            return grounded_answer
+        return polished or grounded_answer
+
+    def _try_resolve_customer_explanation(self, ctx: AuthContext, question: str) -> Answer | None:
+        """Handles "Why is <customer> high risk/churn?"-style questions by
+        matching a capitalized phrase in the question against a real stored
+        customer, then grounding the answer in that customer's actual
+        churn prediction and root-cause data (Customer 360, already
+        computed elsewhere — never invented here)."""
+        if not looks_like_customer_explanation(question):
+            return None
+        for phrase in extract_capitalized_phrases(question)[:_CUSTOMER_MATCH_CANDIDATES]:
+            page = self._customers.list_customers(
+                ctx, CustomerFilter(query=phrase), PageRequest(page=1, page_size=1)
+            )
+            if not page.items:
+                continue
+            customer_id = page.items[0].id
+            try:
+                view = self._customers.get_customer_360(ctx, customer_id)
+            except NotFoundError:
+                continue
+            return resolve_customer_explanation(
+                view.profile, view.latest_prediction, view.root_cause
+            )
+        return None
 
     def _record_metric(self, ctx: AuthContext, metric: MetricName) -> None:
         """A single-purpose, self-contained transaction — not nested with

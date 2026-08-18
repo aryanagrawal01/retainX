@@ -16,7 +16,11 @@ from sqlalchemy.orm import Session
 
 from retainx.core.auth_context import AuthContext
 from retainx.core.authz import AccessGuard, Permission
-from retainx.core.exceptions import InsufficientDataError, NotFoundError
+from retainx.core.exceptions import (
+    InsufficientDataError,
+    ModelQualityBelowFloorError,
+    NotFoundError,
+)
 from retainx.core.time import Clock
 from retainx.domain.entities import MlModel
 from retainx.domain.enums import ModelStatus, ModelType, NotificationType, Role
@@ -199,6 +203,11 @@ class ChurnService:
             if model is None:
                 raise NotFoundError("Model", str(model_id))
             if model.status is not ModelStatus.PRODUCTION:
+                if not model.metrics.get("passed_quality_gate", False):
+                    raise ModelQualityBelowFloorError(
+                        f"Model v{model.version} failed its evaluation quality gate "
+                        "and cannot be promoted to production; it stays in staging."
+                    )
                 # Demote the incumbent first so the one-production index never
                 # sees two production rows within the transaction.
                 current = repo.get_production(ctx.org_id, model.model_type)

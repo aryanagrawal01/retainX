@@ -51,6 +51,12 @@ class Settings(BaseSettings):
     # revision against the migration head.
     alembic_ini: Path = Path("alembic.ini")
 
+    # Gemini API key for the Copilot's LLM-backed answer phrasing/NL intent
+    # fallback (FR-COP). Optional: when unset, Copilot falls back to its
+    # existing deterministic keyword-matched answers unchanged.
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.6-flash"
+
     @field_validator("database_url")
     @classmethod
     def _validate_database_url(cls, value: str) -> str:

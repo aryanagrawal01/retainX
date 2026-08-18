@@ -367,6 +367,7 @@ class Harness:
             health=self.health_service,
             clv=self.clv_service,
             churn=self.churn_scoring_service,
+            customers=self.customer_service,
             metric_events=lambda _s: self.metric_events,
             metrics=self.metrics_writer,
             guard=self.guard,

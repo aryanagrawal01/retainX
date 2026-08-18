@@ -23,6 +23,7 @@ from retainx.features.campaigns.service import CampaignService
 from retainx.features.churn.inference import ChurnScoringService
 from retainx.features.churn.service import ChurnService
 from retainx.features.clv.service import ClvService
+from retainx.features.copilot.gemini_client import GeminiClient
 from retainx.features.copilot.service import CopilotService
 from retainx.features.customers.service import CustomerService
 from retainx.features.feature_engineering.service import FeatureEngineeringService
@@ -376,6 +377,17 @@ class Container:
         )
 
     @cached_property
+    def gemini_client(self) -> GeminiClient | None:
+        """``None`` when no API key is configured — Copilot then falls back
+        to its existing deterministic keyword-matched behavior unchanged."""
+        if self.settings.gemini_api_key is None:
+            return None
+        return GeminiClient(
+            api_key=self.settings.gemini_api_key.get_secret_value(),
+            model=self.settings.gemini_model,
+        )
+
+    @cached_property
     def copilot_service(self) -> CopilotService:
         return CopilotService(
             uow_factory=self.unit_of_work,
@@ -386,10 +398,12 @@ class Container:
             health=self.health_service,
             clv=self.clv_service,
             churn=self.churn_scoring_service,
+            customers=self.customer_service,
             metric_events=SqlMetricEventRepository,
             metrics=self.metrics_writer,
             guard=self.guard,
             clock=self.clock,
+            gemini=self.gemini_client,
         )
 
     @cached_property
