@@ -25,6 +25,9 @@ dependencies = [
     "openpyxl==3.1.5",
     "fpdf2==2.8.7",
     "joblib==1.5.3",
+    # HTTP adapter (src/retainx/api) serving the React frontend.
+    "fastapi==0.115.6",
+    "uvicorn[standard]==0.34.0",
 ]
 
 [project.optional-dependencies]
@@ -68,6 +71,13 @@ ignore = [
 # Demo-data generation is inherently a list of tuned probabilities/ranges;
 # naming each one would be noise, not clarity.
 "scripts/seed_demo_data.py" = ["PLR2004", "PLR0915"]
+# The HTTP adapter follows FastAPI's idioms rather than fighting them:
+#   B008  - Depends(...) in a default argument IS the dependency-injection API.
+#   N803/N815 - query and body fields are camelCase because that is the wire
+#               contract the browser client consumes; renaming them would move
+#               the mapping burden into every request handler.
+#   PLR2004 - the risk-band cut points (0.25/0.5/0.75) are the domain spec.
+"src/retainx/api/**" = ["B008", "N803", "N815", "PLR2004"]
 
 [tool.mypy]
 python_version = "3.12"

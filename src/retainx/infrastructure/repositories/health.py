@@ -28,6 +28,21 @@ class SqlHealthScoreRepository(OrgScopedRepository[HealthScore]):
             .limit(1)
         ).scalar_one_or_none()
 
+    def latest_per_customer(self, org_id: UUID) -> list[HealthScore]:
+        # DISTINCT ON keeps each customer's most recent score in one pass —
+        # the bulk counterpart to latest_for_customer, so list views can be
+        # enriched without a query per row.
+        stmt = (
+            self._scoped(org_id)
+            .distinct(HealthScore.customer_id)
+            .order_by(
+                HealthScore.customer_id,
+                HealthScore.computed_at.desc(),
+                HealthScore.id.desc(),
+            )
+        )
+        return list(self._session.execute(stmt).scalars().all())
+
     def history_for_customer(
         self, org_id: UUID, customer_id: UUID, limit: int
     ) -> list[HealthScore]:
