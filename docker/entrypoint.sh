@@ -1,5 +1,11 @@
 #!/bin/sh
-# Container startup: wait for DB -> apply migrations -> launch Streamlit.
+# Container startup: wait for DB -> apply migrations -> launch one process.
+#
+# The same image serves two roles, selected by RETAINX_PROCESS:
+#   ui  (default) - the Streamlit application
+#   api           - the HTTP adapter (src/retainx/api)
+# A host exposes a single port, so each role runs as its own service bound to
+# $PORT. Defaulting to "ui" keeps existing single-service deployments working.
 set -eu
 
 # Managed Postgres providers (Render, Heroku, Railway, ...) commonly hand out
@@ -33,12 +39,27 @@ finally:
 sys.exit("retainx: database not reachable after 60s")
 PY
 
+# Both roles run this. Alembic serializes on the alembic_version row, so a
+# concurrent deploy of the two services resolves to one migrating and the
+# other seeing head and moving on.
 echo "retainx: applying migrations..."
 alembic upgrade head
 
-echo "retainx: starting application..."
-exec streamlit run ui/Home.py \
-    --server.address 0.0.0.0 \
-    --server.port "${PORT:-8501}" \
-    --server.headless true \
-    --browser.gatherUsageStats false
+case "${RETAINX_PROCESS:-ui}" in
+    api)
+        echo "retainx: starting HTTP API..."
+        exec uvicorn retainx.api.main:app --host 0.0.0.0 --port "${PORT:-8000}"
+        ;;
+    ui)
+        echo "retainx: starting Streamlit UI..."
+        exec streamlit run ui/Home.py \
+            --server.address 0.0.0.0 \
+            --server.port "${PORT:-8501}" \
+            --server.headless true \
+            --browser.gatherUsageStats false
+        ;;
+    *)
+        echo "retainx: unknown RETAINX_PROCESS '${RETAINX_PROCESS}' (expected ui or api)" >&2
+        exit 1
+        ;;
+esac

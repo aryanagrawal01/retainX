@@ -172,3 +172,38 @@ then run scoring (Churn Models → Train, then Predictions → score all).
 **`could not open file "base/..."`** — PostgreSQL data-directory corruption.
 The cluster must be recreated (`initdb`), the database recreated, migrations
 re-run and the data re-seeded.
+
+---
+
+## 4. Deploying to Render
+
+`render.yaml` is a Blueprint: **New → Blueprint → connect this repo**. Render
+provisions three resources and wires them together.
+
+| Resource | What it is |
+| --- | --- |
+| `retainx-db` | managed PostgreSQL (free plan) |
+| `retainx-app` | the Streamlit UI — `RETAINX_PROCESS=ui` |
+| `retainx-api` | the HTTP API — `RETAINX_PROCESS=api` |
+
+Both services build from the same `docker/Dockerfile`. A Render service exposes
+a single port, so the UI and the API cannot share one; `docker/entrypoint.sh`
+reads `RETAINX_PROCESS` to decide which one to launch on `$PORT`. Unset, it
+starts the UI, so a single-service deployment keeps working.
+
+`DATABASE_URL` is injected from the database. `JWT_SECRET` is generated once on
+`retainx-app` and pulled across to `retainx-api` via `fromService` — both
+services must sign sessions with the same key or a token issued by one is
+rejected by the other.
+
+Two variables are `sync: false`, so Render prompts for them rather than reading
+a committed value:
+
+- `GEMINI_API_KEY` — optional; without it Copilot uses its deterministic
+  keyword matcher.
+- `RETAINX_CORS_ORIGINS` — set on `retainx-api` once a frontend is deployed.
+  The default only covers local Vite dev.
+
+**After every deploy**, the free plan has no persistent disk: `/app/var`
+(uploads, generated PDFs, trained model artifacts) is wiped. Re-run
+`scripts/seed_demo_data.py`, or retrain and rescore, to restore it.

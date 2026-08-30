@@ -1,16 +1,20 @@
-# Render Blueprint: one web service (this app, built from docker/Dockerfile)
-# + one managed PostgreSQL database. Deploy via the Render dashboard:
-# "New" -> "Blueprint" -> connect this repo -> Render reads this file and
-# provisions both resources, wiring DATABASE_URL and JWT_SECRET automatically.
+# Render Blueprint: two web services off one image (this app, built from
+# docker/Dockerfile) + one managed PostgreSQL database. Deploy via the Render
+# dashboard: "New" -> "Blueprint" -> connect this repo -> Render reads this
+# file and provisions everything, wiring DATABASE_URL and JWT_SECRET.
 #
-# Both resources are on Render's free plan -- no card required. The cost:
-# free web services have no persistent disk, so RetainX's file store
-# (uploads, generated PDF reports, trained model artifacts) at /app/var is
-# wiped on every redeploy -- re-run scripts/seed_demo_data.py (or
-# retrain/rescore manually) after each one. The free Postgres database also
-# auto-expires 90 days after creation unless upgraded. Switch `plan: free` to
-# `plan: starter` below (and re-add a `disk:` block under the web service) if
-# you'd rather pay for always-on + persistent storage.
+# A Render service exposes a single port, so the Streamlit UI and the HTTP API
+# run as separate services sharing the same image, selected by RETAINX_PROCESS
+# (see docker/entrypoint.sh). Both talk to the same database.
+#
+# Everything is on Render's free plan -- no card required. The cost: free web
+# services have no persistent disk, so RetainX's file store (uploads, generated
+# PDF reports, trained model artifacts) at /app/var is wiped on every redeploy
+# -- re-run scripts/seed_demo_data.py (or retrain/rescore manually) after each
+# one. The free Postgres database also auto-expires 90 days after creation
+# unless upgraded. Switch `plan: free` to `plan: starter` below (and re-add a
+# `disk:` block under the UI service) if you'd rather pay for always-on +
+# persistent storage.
 
 databases:
   - name: retainx-db
@@ -19,14 +23,19 @@ databases:
     plan: free
 
 services:
+  # --- Streamlit UI ---------------------------------------------------------
   - type: web
     name: retainx-app
     runtime: docker
     dockerfilePath: ./docker/Dockerfile
     dockerContext: .
     plan: free
+    # Streamlit answers 200 on any path; /healthz keeps both services probing
+    # the same URL.
     healthCheckPath: /healthz
     envVars:
+      - key: RETAINX_PROCESS
+        value: ui
       - key: DATABASE_URL
         fromDatabase:
           name: retainx-db
@@ -42,6 +51,42 @@ services:
       # key in the dashboard instead, so it's never committed to git.
       # Leaving it unset is fine: Copilot falls back to its deterministic
       # keyword-matched answers unchanged.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.6-flash
+
+  # --- HTTP API -------------------------------------------------------------
+  - type: web
+    name: retainx-api
+    runtime: docker
+    dockerfilePath: ./docker/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: RETAINX_PROCESS
+        value: api
+      - key: DATABASE_URL
+        fromDatabase:
+          name: retainx-db
+          property: connectionString
+      # Must match the UI's secret: both sign and verify sessions for the same
+      # users against the same database, so a generated second value would
+      # reject tokens the other service issued.
+      - key: JWT_SECRET
+        fromService:
+          type: web
+          name: retainx-app
+          envVarKey: JWT_SECRET
+      - key: ENVIRONMENT
+        value: prod
+      - key: LOG_LEVEL
+        value: INFO
+      # Comma-separated browser origins allowed to call this API. Set it once
+      # a frontend is deployed; the default only covers local Vite dev.
+      - key: RETAINX_CORS_ORIGINS
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
