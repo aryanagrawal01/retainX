@@ -25,7 +25,9 @@ COPY ui ./ui
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && chown -R retainx:retainx /app
 USER retainx
-EXPOSE 8501
+# Documentation only -- the platform injects $PORT and entrypoint.sh binds it.
+# 8501 is the Streamlit default, 8000 the API's (see RETAINX_PROCESS).
+EXPOSE 8501 8000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD ["python", "-m", "retainx.observability.healthcheck"]
 ENTRYPOINT ["/entrypoint.sh"]

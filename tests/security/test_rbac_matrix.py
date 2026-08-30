@@ -288,6 +288,10 @@ def _model_promote(h: Harness, ctx: object) -> object:
     auth = cast(AuthContext, ctx)
     # Seed a staging model directly so the ALLOWED path has one to promote
     # without paying for a full training run in the matrix sweep.
+    #
+    # The metrics must record a passed quality gate: promote_model refuses a
+    # model that failed it, and that refusal happens before the permission
+    # check this matrix exists to exercise. Gate behaviour has its own tests.
     model = MlModel(
         id=uuid4(),
         org_id=auth.org_id,
@@ -297,7 +301,7 @@ def _model_promote(h: Harness, ctx: object) -> object:
         status=ModelStatus.STAGING,
         feature_set_version="fs_v1",
         hyperparameters={},
-        metrics={},
+        metrics={"passed_quality_gate": True},
         training_rows=60,
         training_data_hash="0" * 64,
         artifact_path="p",

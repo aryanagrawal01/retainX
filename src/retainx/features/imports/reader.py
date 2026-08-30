@@ -23,6 +23,15 @@ def _extension(filename: str) -> str:
     return filename[dot:].lower() if dot != -1 else ""
 
 
+# Only a genuinely empty cell counts as missing.
+#
+# pandas' default na_values treats the literal strings "NA", "N/A", "NULL",
+# "None", "nan" and others as missing — which silently erased any customer whose
+# region was "NA" (North America), a value RetainX's own demo data uses. A blank
+# cell still becomes NaN, so required-field validation is unaffected.
+_NA_HANDLING: dict[str, object] = {"keep_default_na": False, "na_values": [""]}
+
+
 def read_tabular(filename: str, content: bytes) -> pd.DataFrame:
     """Parse ``content`` into a DataFrame based on the filename extension.
 
@@ -33,9 +42,9 @@ def read_tabular(filename: str, content: bytes) -> pd.DataFrame:
     ext = _extension(filename)
     try:
         if ext in CSV_EXTENSIONS:
-            frame = pd.read_csv(BytesIO(content), dtype=str)
+            frame = pd.read_csv(BytesIO(content), dtype=str, **_NA_HANDLING)
         elif ext in EXCEL_EXTENSIONS:
-            frame = pd.read_excel(BytesIO(content), engine="openpyxl")
+            frame = pd.read_excel(BytesIO(content), engine="openpyxl", **_NA_HANDLING)
         else:
             raise UnsupportedFileError(
                 f"Unsupported file type {ext!r}; allowed: {', '.join(ALLOWED_EXTENSIONS)}"
