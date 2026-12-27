@@ -1,0 +1,39 @@
+# Development stack: RetainX app + PostgreSQL 16.
+# `docker compose up --build` from a clean machine is the only requirement
+# (NFR-19). Production overrides land with M15 (docker-compose.prod.yml).
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: retainx
+      POSTGRES_PASSWORD: retainx
+      POSTGRES_DB: retainx
+    ports:
+      - "5432:5432" # exposed for local psql / integration tests
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retainx -d retainx"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://retainx:retainx@db:5432/retainx
+      # Dev-only default; override via .env or shell for anything non-local.
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-not-for-production-0123456789}
+      ENVIRONMENT: dev
+      LOG_LEVEL: INFO
+    ports:
+      - "8501:8501"
+
+volumes:
+  pgdata:

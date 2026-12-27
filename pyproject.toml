@@ -1,0 +1,126 @@
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "retainx"
+version = "0.1.0"
+description = "RetainX - Enterprise AI Customer Retention Intelligence Platform"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dependencies = [
+    "streamlit==1.41.1",
+    "sqlalchemy==2.0.36",
+    "alembic==1.14.0",
+    "psycopg[binary]==3.2.3",
+    "pydantic==2.10.3",
+    "pydantic-settings==2.6.1",
+    "structlog==24.4.0",
+    "bcrypt==4.2.1",
+    "pyjwt==2.13.0",
+    "email-validator==2.2.0",
+    "pandas==2.2.3",
+    "numpy==2.2.1",
+    "openpyxl==3.1.5",
+    "fpdf2==2.8.7",
+    "joblib==1.5.3",
+    # HTTP adapter (src/retainx/api) serving the React frontend.
+    "fastapi==0.115.6",
+    "uvicorn[standard]==0.34.0",
+    # Required by the import endpoints' multipart form uploads (File/Form in
+    # api/routers/imports.py); FastAPI raises at startup without it.
+    "python-multipart==0.0.20",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.4",
+    "pytest-cov==6.0.0",
+    # Transport for fastapi.testclient.TestClient, which drives the HTTP
+    # adapter's tests; starlette imports it lazily and refuses without it.
+    "httpx==0.28.1",
+    "black==24.10.0",
+    "ruff==0.8.4",
+    "mypy==1.13.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "TID", "PL"]
+ignore = [
+    # Services receive many injected dependencies by design (see ARCHITECTURE.md section 13.2).
+    "PLR0913",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests may use magic values in assertions and fixtures.
+"tests/**" = ["PLR2004"]
+# The RFM/value score thresholds and grid levels are the segmentation spec
+# itself; naming each integer boundary would be noise, not clarity.
+"src/retainx/features/segmentation/rfm.py" = ["PLR2004"]
+"src/retainx/features/segmentation/value.py" = ["PLR2004"]
+# Harness.__init__ wires one fake service graph per milestone in a single,
+# linear, easy-to-scan constructor; splitting it up would only add indirection.
+"tests/harness.py" = ["PLR0915"]
+# Demo-data generation is inherently a list of tuned probabilities/ranges;
+# naming each one would be noise, not clarity.
+"scripts/seed_demo_data.py" = ["PLR2004", "PLR0915"]
+# The HTTP adapter follows FastAPI's idioms rather than fighting them:
+#   B008  - Depends(...) in a default argument IS the dependency-injection API.
+#   N803/N815 - query and body fields are camelCase because that is the wire
+#               contract the browser client consumes; renaming them would move
+#               the mapping burden into every request handler.
+#   PLR2004 - the risk-band cut points (0.25/0.5/0.75) are the domain spec.
+"src/retainx/api/**" = ["B008", "N803", "N815", "PLR2004"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+module = ["streamlit.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["pandas.*", "numpy.*", "joblib", "joblib.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers -ra"
+markers = [
+    "integration: requires a real PostgreSQL database (TEST_DATABASE_URL); skipped when unavailable",
+    "slow: seeds large data volumes to check performance targets (NFR-01/02/03)",
+]
+
+[tool.coverage.run]
+source = ["src/retainx"]
+branch = true
+omit = [
+    # Thin CLI wrapper exercised by container healthchecks, not unit tests.
+    "src/retainx/observability/healthcheck.py",
+    # Alembic runtime scaffolding is executed by alembic, not importable app code.
+    "src/retainx/infrastructure/db/migrations/*",
+]
+
+[tool.coverage.report]
+# NFR-14 floor; ratcheted to 90 at M7 (the ML pipeline lands with full unit,
+# repository, and integration coverage).
+fail_under = 90
+show_missing = true
