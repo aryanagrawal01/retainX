@@ -28,6 +28,9 @@ dependencies = [
     # HTTP adapter (src/retainx/api) serving the React frontend.
     "fastapi==0.115.6",
     "uvicorn[standard]==0.34.0",
+    # Required by the import endpoints' multipart form uploads (File/Form in
+    # api/routers/imports.py); FastAPI raises at startup without it.
+    "python-multipart==0.0.20",
 ]
 
 [project.optional-dependencies]

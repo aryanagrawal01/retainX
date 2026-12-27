@@ -1,10 +1,13 @@
-"""Customer data import wizard: upload -> map columns -> validate -> import.
+"""Batch customer-data import wizard: upload, map, validate, and import files.
 
-Presentation only; every step calls the application facade. Wizard state is
-held in ``st.session_state`` so the multi-step flow survives reruns.
+Each file becomes an independent import job, while the UI lets users prepare
+and execute several files in one pass.
 """
 
 from __future__ import annotations
+
+import contextlib
+from typing import Any
 
 import streamlit as st
 from auth_gate import get_facade, require_authenticated
@@ -25,142 +28,243 @@ if ctx.role not in (Role.ADMIN, Role.ANALYST):
 
 _STATE = "import_wizard"
 if _STATE not in st.session_state:
-    st.session_state[_STATE] = {"step": "upload"}
+    st.session_state[_STATE] = {"step": "upload", "batch_id": 0}
 wizard = st.session_state[_STATE]
+
+_ENTITY_TYPES = list(ImportEntityType)
+_ENTITY_LABELS = {entity.value: entity.value.replace("_", " ").title() for entity in _ENTITY_TYPES}
 
 
 def _reset() -> None:
-    st.session_state[_STATE] = {"step": "upload"}
+    st.session_state[_STATE] = {
+        "step": "upload",
+        "batch_id": wizard.get("batch_id", 0) + 1,
+    }
 
 
-# --- Step 1: upload ----------------------------------------------------------
+def _guess_entity(filename: str) -> ImportEntityType:
+    name = filename.lower()
+    for entity_type in _ENTITY_TYPES:
+        if entity_type.value.rstrip("s") in name or entity_type.value in name:
+            return entity_type
+    return ImportEntityType.CUSTOMERS
 
-st.subheader("1. Choose a file")
-entity_label = st.selectbox(
-    "What are you importing?",
-    [e.value for e in ImportEntityType],
-    format_func=lambda v: v.replace("_", " ").title(),
-)
-entity_type = ImportEntityType(entity_label)
-uploaded = st.file_uploader("CSV or Excel file", type=["csv", "xlsx", "xls"])
 
-if uploaded is not None and st.button("Preview & map columns", type="primary"):
-    try:
-        content = uploaded.getvalue()
-        preview = facade.preview_import(ctx, entity_type, uploaded.name, content)
-        wizard.update(
-            step="map",
-            entity_type=entity_type.value,
-            filename=uploaded.name,
-            content=content,
-            preview=preview,
-            mapping=dict(preview.suggested_mapping),
-        )
-        st.rerun()
-    except RetainXError as exc:
-        st.error(str(exc))
-
-# --- Step 2: map columns -----------------------------------------------------
-
-if wizard.get("step") in ("map", "validated") and "preview" in wizard:
-    preview = wizard["preview"]
-    st.divider()
-    st.subheader("2. Map columns")
-    st.caption(
-        "Match each source column to a RetainX field. Required fields are marked *. "
-        "Unmapped columns are stored as extra attributes for customers, ignored otherwise."
-    )
-
-    field_options = ["(ignore)"] + [f.name for f in preview.canonical_fields]
-    labels = {f.name: f"{f.label}{' *' if f.required else ''}" for f in preview.canonical_fields}
+def _mapping_widgets(item: dict[str, Any], file_index: int) -> dict[str, str]:
+    preview = item["preview"]
+    options = ["(ignore)"] + [field.name for field in preview.canonical_fields]
+    labels = {
+        field.name: f"{field.label}{' *' if field.required else ''}"
+        for field in preview.canonical_fields
+    }
     labels["(ignore)"] = "(ignore)"
-
     mapping: dict[str, str] = {}
+
     for column in preview.source_columns:
-        current = wizard["mapping"].get(column, "(ignore)")
-        index = field_options.index(current) if current in field_options else 0
+        suggested = item["mapping"].get(column, "(ignore)")
+        index = options.index(suggested) if suggested in options else 0
+        key = f"map_{wizard['batch_id']}_{file_index}_{column}"
         chosen = st.selectbox(
             f"Source column: **{column}**",
-            field_options,
+            options,
             index=index,
-            format_func=lambda v: labels[v],
-            key=f"map_{column}",
+            format_func=lambda value: labels[value],
+            key=key,
         )
         if chosen != "(ignore)":
             mapping[column] = chosen
-    wizard["mapping"] = mapping
+    return mapping
 
-    if st.button("Validate", type="primary"):
-        try:
-            job = facade.create_import_job(
-                ctx,
-                ImportEntityType(wizard["entity_type"]),
-                wizard["filename"],
-                wizard["content"],
-                mapping,
+
+st.caption(
+    "Select multiple CSV or Excel files. Choose the data type for each file, "
+    "map its columns, then validate and import the batch."
+)
+
+if wizard.get("step") == "upload":
+    uploaded_files = st.file_uploader(
+        "CSV or Excel files",
+        type=["csv", "xlsx", "xls"],
+        accept_multiple_files=True,
+        key=f"import_files_{wizard['batch_id']}",
+    )
+
+    if uploaded_files:
+        st.subheader("1. Choose the data type for each file")
+        entity_by_file: dict[int, ImportEntityType] = {}
+        for index, uploaded in enumerate(uploaded_files):
+            left, right = st.columns([2, 3])
+            left.write(f"**{uploaded.name}**")
+            guessed = _guess_entity(uploaded.name)
+            default_index = _ENTITY_TYPES.index(guessed)
+            selected = right.selectbox(
+                f"Data type for {uploaded.name}",
+                _ENTITY_TYPES,
+                index=default_index,
+                format_func=lambda entity: _ENTITY_LABELS[entity.value],
+                key=f"entity_{wizard['batch_id']}_{index}",
+                label_visibility="collapsed",
             )
-            report = facade.validate_import_job(ctx, job.id)
-            wizard.update(step="validated", job_id=str(job.id), report=report)
+            entity_by_file[index] = selected
+
+        if st.button("Preview and map all files", type="primary"):
+            files: list[dict[str, Any]] = []
+            errors: list[tuple[str, str]] = []
+            for index, uploaded in enumerate(uploaded_files):
+                entity_type = entity_by_file[index]
+                content = uploaded.getvalue()
+                try:
+                    preview = facade.preview_import(ctx, entity_type, uploaded.name, content)
+                except RetainXError as exc:
+                    errors.append((uploaded.name, str(exc)))
+                    continue
+                files.append(
+                    {
+                        "entity_type": entity_type.value,
+                        "filename": uploaded.name,
+                        "content": content,
+                        "preview": preview,
+                        "mapping": dict(preview.suggested_mapping),
+                    }
+                )
+
+            wizard.update(
+                step="map",
+                batch_id=wizard["batch_id"] + 1,
+                files=files,
+                errors=errors,
+            )
             st.rerun()
-        except RetainXError as exc:
-            st.error(str(exc))
 
-# --- Step 3: validation results ---------------------------------------------
-
-if wizard.get("step") == "validated" and "report" in wizard:
-    report = wizard["report"]
+if wizard.get("step") == "map":
     st.divider()
-    st.subheader("3. Validation results")
+    st.subheader("2. Map columns")
+    st.caption(
+        "Required fields are marked *. Unmapped columns are stored as extra "
+        "attributes for customers and ignored for other data types."
+    )
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Total rows", report.total_rows)
-    c2.metric("Valid", report.valid_rows)
-    c3.metric("Invalid", report.invalid_rows)
-
-    if report.will_fail:
-        st.error(report.message or "This file cannot be imported.")
-    elif report.invalid_rows:
-        st.warning(
-            f"{report.invalid_rows} row(s) will be skipped; {report.valid_rows} will be imported."
-        )
-    else:
-        st.success(f"All {report.valid_rows} rows are valid and ready to import.")
-
-    if report.errors:
-        with st.expander(f"Row errors ({report.invalid_rows})", expanded=report.will_fail):
+    for index, item in enumerate(wizard["files"]):
+        preview = item["preview"]
+        with st.expander(
+            f"{_ENTITY_LABELS[item['entity_type']]} — {item['filename']}", expanded=index == 0
+        ):
             st.dataframe(
                 [
-                    {"Row": e.row_number, "Field": e.field or "", "Problem": e.message}
-                    for e in report.errors
+                    {
+                        "Source column": column,
+                        "Suggested RetainX field": item["mapping"].get(column, "(ignore)"),
+                    }
+                    for column in preview.source_columns
                 ],
                 use_container_width=True,
                 hide_index=True,
             )
-            if report.truncated_errors:
-                st.caption("Showing the first errors only; download the full report below.")
-            try:
-                csv_bytes = facade.download_error_report(ctx, report.job_id)
-                st.download_button(
-                    "Download full error report (CSV)",
-                    data=csv_bytes,
-                    file_name="import_errors.csv",
-                    mime="text/csv",
-                )
-            except RetainXError:
-                pass
+            item["mapping"] = _mapping_widgets(item, index)
 
-    left, right = st.columns(2)
-    if not report.will_fail and left.button("Import valid rows", type="primary"):
-        try:
-            done = facade.execute_import_job(ctx, report.job_id)
-            if done.status is ImportJobStatus.COMPLETED:
-                st.success(done.message or "Import completed.")
+    for filename, message in wizard.get("errors", []):
+        st.error(f"{filename}: {message}")
+
+    if st.button("Validate all files", type="primary", disabled=not wizard["files"]):
+        results: list[dict[str, Any]] = []
+        for item in wizard["files"]:
+            filename = item["filename"]
+            try:
+                job = facade.create_import_job(
+                    ctx,
+                    ImportEntityType(item["entity_type"]),
+                    filename,
+                    item["content"],
+                    item["mapping"],
+                )
+                report = facade.validate_import_job(ctx, job.id)
+            except RetainXError as exc:
+                results.append({"filename": filename, "error": str(exc)})
+                continue
+            results.append({"filename": filename, "report": report})
+        wizard.update(step="validated", results=results)
+        st.rerun()
+
+if wizard.get("step") == "validated":
+    st.divider()
+    st.subheader("3. Validation results")
+    st.caption(
+        "Each file has its own import job. Files that pass validation can be imported together."
+    )
+
+    importable: list[dict[str, Any]] = []
+    for result in wizard["results"]:
+        filename = result["filename"]
+        if "error" in result:
+            st.error(f"{filename}: {result['error']}")
+            continue
+
+        report = result["report"]
+        with st.expander(filename, expanded=report.will_fail or bool(report.invalid_rows)):
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Total rows", report.total_rows)
+            c2.metric("Valid", report.valid_rows)
+            c3.metric("Invalid", report.invalid_rows)
+
+            if report.will_fail:
+                st.error(report.message or "This file cannot be imported.")
+            elif report.invalid_rows:
+                st.warning(
+                    f"{report.invalid_rows} row(s) will be skipped; "
+                    f"{report.valid_rows} will be imported."
+                )
+                importable.append(result)
             else:
-                st.warning(done.message or "Import partially completed.")
-            st.info("See the Import Jobs page for the data-quality profile.")
+                st.success(f"All {report.valid_rows} rows are valid and ready to import.")
+                importable.append(result)
+
+            if report.errors:
+                with st.expander(f"Row errors ({report.invalid_rows})", expanded=report.will_fail):
+                    st.dataframe(
+                        [
+                            {
+                                "Row": error.row_number,
+                                "Field": error.field or "",
+                                "Problem": error.message,
+                            }
+                            for error in report.errors
+                        ],
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                    if report.truncated_errors:
+                        st.caption("Showing the first errors only; download the full report below.")
+                    with contextlib.suppress(RetainXError):
+                        st.download_button(
+                            "Download full error report (CSV)",
+                            data=facade.download_error_report(ctx, report.job_id),
+                            file_name=f"errors_{filename}.csv",
+                            mime="text/csv",
+                            key=f"error_report_{report.job_id}",
+                        )
+
+    if importable:
+        st.info(
+            "Imports run as separate jobs. If one file fails during import, "
+            "the other files will still be processed."
+        )
+        if st.button("Import all valid files", type="primary"):
+            for result in importable:
+                report = result["report"]
+                try:
+                    done = facade.execute_import_job(ctx, report.job_id)
+                except RetainXError as exc:
+                    st.error(f"{result['filename']}: {exc}")
+                    continue
+                if done.status is ImportJobStatus.COMPLETED:
+                    st.success(f"{result['filename']}: {done.message or 'Import completed.'}")
+                else:
+                    st.warning(
+                        f"{result['filename']}: " f"{done.message or 'Import partially completed.'}"
+                    )
+            st.info("See the Import Jobs page for each file’s status and data-quality profile.")
             _reset()
-        except RetainXError as exc:
-            st.error(str(exc))
-    if right.button("Start over"):
+
+    if st.button("Start over"):
         _reset()
         st.rerun()
