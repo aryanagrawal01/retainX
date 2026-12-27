@@ -47,6 +47,67 @@ else:
 
 st.divider()
 
+# --- Historical backfill -----------------------------------------------------
+# Separate action, separate button. "Compute features now" above is unchanged
+# and still writes a single current-day snapshot; churn training needs snapshots
+# whose label window has already elapsed, which only this produces.
+
+st.subheader("Historical backfill (for churn training)")
+st.caption(
+    "Churn training needs feature snapshots from far enough in the past that "
+    "their label window has already closed — a snapshot computed today cannot "
+    "be labelled for another 90 days, so the trainer discards it. This walks a "
+    "fixed calendar grid of past cutoffs and computes each customer's features "
+    "as they stood on those dates, using only the data that existed then. "
+    "Safe to re-run: existing snapshots are skipped, never rewritten."
+)
+
+if can_compute:
+    col_h, col_s, col_l = st.columns(3)
+    horizon = col_h.number_input("Churn horizon (days)", 30, 90, 90, step=30)
+    stride = col_s.number_input("Snapshot stride (days)", 7, 60, 30, step=1)
+    lookback = col_l.number_input("Lookback (days)", 90, 1460, 730, step=30)
+
+    if stride >= horizon:
+        st.warning(
+            f"Stride ({stride}d) must be smaller than the horizon ({horizon}d), "
+            "or churn dates fall between consecutive label windows and are never observed."
+        )
+    elif st.button("Run historical backfill", type="secondary"):
+        with st.spinner("Computing historical snapshots…"):
+            try:
+                result = facade.backfill_training_snapshots(
+                    ctx,
+                    horizon_days=int(horizon),
+                    stride_days=int(stride),
+                    lookback_days=int(lookback),
+                )
+            except RetainXError as exc:
+                st.error(str(exc))
+            else:
+                st.success(
+                    f"Wrote {result.snapshots_written} snapshot(s) across "
+                    f"{result.cutoff_count} cutoff(s); skipped "
+                    f"{result.snapshots_skipped} that already existed."
+                )
+                st.dataframe(
+                    [
+                        {
+                            "Cutoff": f"{c.cutoff:%Y-%m-%d}",
+                            "Written": c.snapshots_written,
+                            "Skipped": c.snapshots_skipped,
+                        }
+                        for c in result.cutoffs
+                    ],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+                st.info("Next: train a churn model on Models → Train.")
+else:
+    st.info("Running a historical backfill requires admin or analyst.")
+
+st.divider()
+
 # --- Registry ----------------------------------------------------------------
 
 st.subheader("Feature set: fs_v1")

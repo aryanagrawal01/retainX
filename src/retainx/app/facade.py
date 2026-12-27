@@ -67,9 +67,15 @@ from retainx.features.customers.schemas import (
     CustomerSummaryDTO,
 )
 from retainx.features.feature_engineering.schemas import (
+    BackfillResultDTO,
     CustomerFeaturesDTO,
     FeatureDefinitionDTO,
     FeatureRunResultDTO,
+)
+from retainx.features.feature_engineering.service import (
+    DEFAULT_HORIZON_DAYS,
+    DEFAULT_LOOKBACK_DAYS,
+    DEFAULT_STRIDE_DAYS,
 )
 from retainx.features.health.schemas import (
     HealthDistributionDTO,
@@ -246,6 +252,22 @@ class AppFacade:
 
     def compute_features(self, ctx: AuthContext) -> FeatureRunResultDTO:
         return self._container.feature_service.compute_features(ctx)
+
+    def backfill_training_snapshots(
+        self,
+        ctx: AuthContext,
+        horizon_days: int = DEFAULT_HORIZON_DAYS,
+        stride_days: int = DEFAULT_STRIDE_DAYS,
+        lookback_days: int = DEFAULT_LOOKBACK_DAYS,
+    ) -> BackfillResultDTO:
+        """Populate historical feature snapshots so churn training has labelled
+        rows. Explicit operator action — never part of ``compute_features``."""
+        return self._container.feature_service.backfill_training_snapshots(
+            ctx,
+            horizon_days=horizon_days,
+            stride_days=stride_days,
+            lookback_days=lookback_days,
+        )
 
     def get_customer_features(self, ctx: AuthContext, customer_id: UUID) -> CustomerFeaturesDTO:
         return self._container.feature_service.get_customer_features(ctx, customer_id)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -120,6 +121,28 @@ class SqlFeatureSnapshotRepository(OrgScopedRepository[FeatureSnapshot]):
 
     def add(self, snapshot: FeatureSnapshot) -> None:
         self._session.add(snapshot)
+
+    def existing_keys(
+        self, org_id: UUID, feature_set_version: str, cutoffs: Sequence[datetime]
+    ) -> set[tuple[UUID, datetime]]:
+        """``(customer_id, computed_at)`` pairs already stored for these cutoffs.
+
+        The backfill loads this once and skips any pair it finds, which is what
+        makes a rerun idempotent. There is no unique constraint on
+        ``feature_snapshots`` (rows are append-only by design, FR-FE-02), so
+        without this check a second run would silently double every training
+        row.
+        """
+        if not cutoffs:
+            return set()
+        rows = self._session.execute(
+            select(FeatureSnapshot.customer_id, FeatureSnapshot.computed_at).where(
+                FeatureSnapshot.org_id == org_id,
+                FeatureSnapshot.feature_set_version == feature_set_version,
+                FeatureSnapshot.computed_at.in_(tuple(cutoffs)),
+            )
+        )
+        return {(customer_id, computed_at) for customer_id, computed_at in rows}
 
     def latest_for_customer(self, org_id: UUID, customer_id: UUID) -> FeatureSnapshot | None:
         return self._session.execute(

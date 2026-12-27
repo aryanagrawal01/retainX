@@ -5,11 +5,17 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 
 from retainx.api.composition import load_org_read_model, revenue_risk_payload
 from retainx.api.deps import CurrentContext, Facade, get_container
 from retainx.app.container import Container
 from retainx.core.exceptions import RetainXError
+from retainx.features.feature_engineering.service import (
+    DEFAULT_HORIZON_DAYS,
+    DEFAULT_LOOKBACK_DAYS,
+    DEFAULT_STRIDE_DAYS,
+)
 
 router = APIRouter(tags=["dashboard"])
 
@@ -58,6 +64,37 @@ def freshness(ctx: CurrentContext, container: Container = Depends(get_container)
 def compute_features(ctx: CurrentContext, facade: Facade) -> dict[str, Any]:
     result = facade.compute_features(ctx)
     return {"customersProcessed": result.customers_processed}
+
+
+class BackfillBody(BaseModel):
+    """All optional; defaults are the churn trainer's 90-day horizon and a
+    30-day stride so consecutive label windows overlap."""
+
+    horizonDays: int = DEFAULT_HORIZON_DAYS
+    strideDays: int = DEFAULT_STRIDE_DAYS
+    lookbackDays: int = DEFAULT_LOOKBACK_DAYS
+
+
+@router.post("/features/backfill")
+def backfill_features(body: BackfillBody, ctx: CurrentContext, facade: Facade) -> dict[str, Any]:
+    """Populate historical feature snapshots so churn training has labelled
+    rows. Deliberately separate from /features/compute."""
+    result = facade.backfill_training_snapshots(
+        ctx,
+        horizon_days=body.horizonDays,
+        stride_days=body.strideDays,
+        lookback_days=body.lookbackDays,
+    )
+    return {
+        "featureSetVersion": result.feature_set_version,
+        "horizonDays": result.horizon_days,
+        "strideDays": result.stride_days,
+        "cutoffCount": result.cutoff_count,
+        "snapshotsWritten": result.snapshots_written,
+        "snapshotsSkipped": result.snapshots_skipped,
+        "oldestCutoff": result.cutoffs[0].cutoff.isoformat() if result.cutoffs else None,
+        "newestCutoff": result.cutoffs[-1].cutoff.isoformat() if result.cutoffs else None,
+    }
 
 
 @router.get("/dashboard/executive")

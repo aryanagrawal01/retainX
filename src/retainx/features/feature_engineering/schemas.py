@@ -37,6 +37,38 @@ class FeatureRunResultDTO(BaseModel):
     computed_at: datetime
 
 
+class BackfillCutoffResultDTO(BaseModel):
+    """One historical cutoff's outcome, surfaced so the UI can show progress."""
+
+    model_config = ConfigDict(frozen=True)
+
+    cutoff: datetime
+    snapshots_written: int
+    snapshots_skipped: int
+
+
+class BackfillResultDTO(BaseModel):
+    """Result of a historical snapshot backfill run.
+
+    ``snapshots_skipped`` counts ``(customer, cutoff)`` pairs that already
+    existed — a rerun over unchanged history writes nothing and skips
+    everything, which is the idempotency guarantee.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    feature_set_version: str
+    horizon_days: int
+    stride_days: int
+    cutoffs: tuple[BackfillCutoffResultDTO, ...]
+    snapshots_written: int
+    snapshots_skipped: int
+
+    @property
+    def cutoff_count(self) -> int:
+        return len(self.cutoffs)
+
+
 class CustomerFeaturesDTO(BaseModel):
     model_config = ConfigDict(frozen=True)
 

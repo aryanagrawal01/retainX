@@ -224,6 +224,14 @@ class FeatureSourceRepository(Protocol):
 
 class FeatureSnapshotRepository(Protocol):
     def add(self, snapshot: FeatureSnapshot) -> None: ...
+
+    def existing_keys(
+        self, org_id: UUID, feature_set_version: str, cutoffs: Sequence[datetime]
+    ) -> set[tuple[UUID, datetime]]:
+        """``(customer_id, computed_at)`` pairs already stored at these cutoffs,
+        so a historical backfill can skip them and stay idempotent."""
+        ...
+
     def latest_for_customer(self, org_id: UUID, customer_id: UUID) -> FeatureSnapshot | None: ...
     def latest_computed_at(self, org_id: UUID) -> datetime | None:
         """Timestamp of the most recent feature run for this org, or None."""
